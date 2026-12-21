@@ -58,7 +58,8 @@ var SupplementPreviewPrefs = {
     const saveBtn = document.getElementById("sp-save-paths");
     const saveStatus = document.getElementById("sp-save-status");
 
-    if (!bossInput) return;
+    if (!bossInput || bossInput.dataset.spBound === "1") return;
+    bossInput.dataset.spBound = "1";
 
     const currentBossKey = this.getPref("bossKey", "Ctrl+Shift+H");
     bossInput.value = currentBossKey === "NONE" ? "已禁用" : currentBossKey;
@@ -73,7 +74,8 @@ var SupplementPreviewPrefs = {
         "点击输入框后直接按下想要的组合键（支持 Ctrl / Alt / Shift + 字母、数字或 F1–F12），修改后立即生效，无需重启 Zotero。";
     });
 
-    bossInput.addEventListener("keydown", (e) => {
+    const handleRecordKey = (e) => {
+      if (document.activeElement !== bossInput) return;
       e.preventDefault();
       e.stopPropagation();
       const combo = this.formatKeyEvent(e);
@@ -84,7 +86,9 @@ var SupplementPreviewPrefs = {
       this.setPref("bossKey", combo);
       bossInput.value = combo;
       bossTip.textContent = `已保存老板键：${combo}（已立即生效）`;
-    });
+    };
+
+    window.addEventListener("keydown", handleRecordKey, true);
 
     bossReset.addEventListener("click", () => {
       this.setPref("bossKey", "Ctrl+Shift+H");
@@ -136,3 +140,12 @@ var SupplementPreviewPrefs = {
     });
   },
 };
+
+// Zotero 设置子页面加载后主动初始化（<vbox> 自身不触发 onload）
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => SupplementPreviewPrefs.init(), { once: true });
+} else {
+  SupplementPreviewPrefs.init();
+}
+window.addEventListener("load", () => SupplementPreviewPrefs.init(), { once: true });
+window.setTimeout(() => SupplementPreviewPrefs.init(), 80);
