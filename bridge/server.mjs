@@ -389,7 +389,7 @@ server.on("upgrade", (req, socket) => {
       } else if (msg.type === "touch-up") {
         controller.touchUp();
       } else if (msg.type === "wheel") {
-        controller.wheelScroll(msg.x, msg.y, msg.deltaY);
+        controller.wheelScroll(msg.x, msg.y, msg.deltaY, msg.stepPct);
       } else if (msg.type === "tap") {
         controller.tap(msg.x, msg.y);
       } else if (msg.type === "swipe") {

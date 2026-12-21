@@ -103,6 +103,8 @@ var SupplementPreviewPrefs = {
     const colorSelect = document.getElementById("sp-color-mode");
     const opacityRange = document.getElementById("sp-opacity-range");
     const opacityLabel = document.getElementById("sp-opacity-label");
+    const wheelStepRange = document.getElementById("sp-wheel-step");
+    const wheelStepLabel = document.getElementById("sp-wheel-step-label");
 
     const nodeInput = document.getElementById("sp-node-path");
     const bridgeInput = document.getElementById("sp-bridge-script");
@@ -233,6 +235,18 @@ var SupplementPreviewPrefs = {
       opacityLabel.textContent = `${opacityRange.value}%`;
       this.setPref("defaultOpacity", Number(opacityRange.value));
     });
+
+    if (wheelStepRange && wheelStepLabel) {
+      const curStep = Number(this.getPref("wheelStepPct", 7)) || 7;
+      wheelStepRange.value = String(Math.max(3, Math.min(25, curStep)));
+      const fmtStep = (v) => `${v}%（${v <= 6 ? "精细 1–2 行" : v <= 10 ? "适中 2–4 行" : "大步翻页"}，即时生效）`;
+      wheelStepLabel.textContent = fmtStep(Number(wheelStepRange.value));
+      wheelStepRange.addEventListener("input", () => {
+        const v = Number(wheelStepRange.value);
+        wheelStepLabel.textContent = fmtStep(v);
+        this.setPref("wheelStepPct", v);
+      });
+    }
 
     // 高级路径
     nodeInput.value = this.getPref("nodePath", "C:\\Program Files\\nodejs\\node.exe");

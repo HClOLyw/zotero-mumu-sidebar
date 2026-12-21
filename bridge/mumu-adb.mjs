@@ -307,25 +307,31 @@ export class MuMuAdbController {
     }
   }
 
-  wheelScroll(x, y, deltaY) {
-    const dist = Math.round(this.screenHeight * 0.22);
-    const y2 = Math.max(40, Math.min(this.screenHeight - 40, y + (deltaY > 0 ? -dist : dist)));
+  wheelScroll(x, y, deltaY, stepPct = 7) {
+    // 默认仅滚动屏幕高度的 7%（约 2–3 行文字），并在抬手前停顿 35ms 消除 Android 惯性甩飞
+    const ratio = Math.max(0.02, Math.min(0.35, (Number(stepPct) || 7) / 100));
+    const dist = Math.max(30, Math.round(this.screenHeight * ratio));
+    const startY = Math.max(120, Math.min(this.screenHeight - 120, y));
+    const y2 = Math.max(40, Math.min(this.screenHeight - 40, startY + (deltaY > 0 ? -dist : dist)));
     if (!this.touchDevice) {
-      return this.swipe(x, y, x, y2, 120);
+      return this.swipe(x, startY, x, y2, 160);
     }
     this._cancelWheelAnim();
-    this.touchDown(x, y);
+    this.touchDown(x, startY);
     const steps = 6;
-    let step = 0;
+    const holdTicks = 4; // 到达终点后原地停顿 ~40ms，使 VelocityTracker 速度归零，指哪停哪
+    let tick = 0;
     this.wheelTimer = setInterval(() => {
-      step++;
-      if (step <= steps) {
-        const curY = y + ((y2 - y) * step) / steps;
+      tick++;
+      if (tick <= steps) {
+        const curY = startY + ((y2 - startY) * tick) / steps;
         this.touchMove(x, curY);
+      } else if (tick <= steps + holdTicks) {
+        this.touchMove(x, y2);
       } else {
         this._cancelWheelAnim();
       }
-    }, 9);
+    }, 10);
     return true;
   }
 

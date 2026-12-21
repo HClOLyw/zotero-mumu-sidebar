@@ -773,17 +773,19 @@ function createPlayerState(win) {
       e.preventDefault();
       if (state.paused) return;
       const now = Date.now();
-      if (now - state.wheelLock < 65) return;
+      if (now - state.wheelLock < 110) return;
       state.wheelLock = now;
       const pt = toDeviceCoords(e.clientX, e.clientY) || {
         x: state.deviceWidth / 2,
         y: state.deviceHeight / 2,
       };
+      const stepPct = Number(getPref("wheelStepPct", 7)) || 7;
       sendWs({
         type: "wheel",
         x: pt.x,
         y: pt.y,
         deltaY: e.deltaY,
+        stepPct,
       });
     },
     { passive: false }
