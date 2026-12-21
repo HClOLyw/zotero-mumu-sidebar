@@ -56,8 +56,10 @@ function broadcastBinary(typeByte, buf) {
   const framed = Buffer.allocUnsafe(1 + buf.length);
   framed[0] = typeByte; // 0x01 = raw H.264 chunk, 0x02 = PNG frame, 0x03 = complete H.264 NALU
   buf.copy(framed, 1);
+  // H.264 P 帧不能在 GOP 中途丢包，否则会花屏；仅在极端 4MB 堆积时才保护
+  const maxBuf = typeByte === 0x03 ? 4 * 1024 * 1024 : 512 * 1024;
   for (const ws of clients) {
-    if (!ws.closed && ws.bufferedAmount < 256 * 1024) {
+    if (!ws.closed && ws.bufferedAmount < maxBuf) {
       ws.sendBinary(framed);
     }
   }
@@ -115,28 +117,12 @@ function startH264Loop() {
   if (streamPaused || clients.size === 0 || !controller.serial) return;
 
   const maxWidth = controller.screenWidth > controller.screenHeight ? 720 : 540;
-  const spawned = controller.spawnH264Stream({ maxWidth, bitRate: 4000000 });
+  const spawned = controller.spawnH264Stream({ maxWidth, bitRate: 2500000 });
   if (!spawned) return;
   const { proc, streamWidth, streamHeight } = spawned;
   h264Proc = proc;
   let receivedBytes = 0;
   let naluBuf = Buffer.alloc(0);
-  let flushTimer = null;
-
-  function flushTrailingNalu() {
-    flushTimer = null;
-    if (naluBuf.length < 5) return;
-    const sc = findStartCodeBuf(naluBuf, 0);
-    if (!sc) {
-      naluBuf = Buffer.alloc(0);
-      return;
-    }
-    const nalu = naluBuf.subarray(sc.index + sc.length);
-    naluBuf = Buffer.alloc(0);
-    if (nalu.length > 0) {
-      broadcastBinary(0x03, nalu);
-    }
-  }
 
   broadcastJson({
     type: "stream-info",
@@ -150,16 +136,13 @@ function startH264Loop() {
   proc.stdout.on("data", (chunk) => {
     receivedBytes += chunk.length;
     h264FailCount = 0;
-    if (flushTimer) {
-      clearTimeout(flushTimer);
-      flushTimer = null;
-    }
 
     naluBuf = naluBuf.length ? Buffer.concat([naluBuf, chunk]) : chunk;
-    if (naluBuf.length > 2 * 1024 * 1024) {
-      naluBuf = naluBuf.subarray(naluBuf.length - 256 * 1024);
+    if (naluBuf.length > 4 * 1024 * 1024) {
+      naluBuf = naluBuf.subarray(naluBuf.length - 512 * 1024);
     }
 
+    // 仅在检测到下一个起始码时发送完整 NALU，绝不截断半帧导致花屏
     let first = findStartCodeBuf(naluBuf, 0);
     while (first) {
       const next = findStartCodeBuf(naluBuf, first.index + first.length);
@@ -174,19 +157,9 @@ function startH264Loop() {
       naluBuf = naluBuf.subarray(next.index);
       first = findStartCodeBuf(naluBuf, 0);
     }
-
-    // 6ms 无后续字节时立即刷出尾帧，消除静止/滑动结束后的尾帧延迟
-    if (naluBuf.length >= 5) {
-      flushTimer = setTimeout(flushTrailingNalu, 6);
-    }
   });
 
   proc.on("close", () => {
-    if (flushTimer) {
-      clearTimeout(flushTimer);
-      flushTimer = null;
-    }
-    flushTrailingNalu();
     if (h264Proc === proc) h264Proc = null;
     if (streamPaused || clients.size === 0 || streamMode !== "h264" || !controller.serial) return;
 

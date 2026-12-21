@@ -570,7 +570,8 @@ function createPlayerState(win) {
         log(`VideoDecoder error: ${err}`);
         state.h264ErrorCount++;
         resetH264Decoder();
-        if (state.h264ErrorCount >= 2) {
+        // 仅在从未成功解码过 H.264 时才自动降级 PNG，避免偶发波动退化为低帧率
+        if (!state.firstFrameLogged && state.h264ErrorCount >= 3) {
           sendWs({ type: "fallback-png" });
         }
       },
@@ -631,8 +632,7 @@ function createPlayerState(win) {
       state.h264Decoder &&
       state.h264Decoder.state === "configured"
     ) {
-      // 防止解码队列堆积造成延迟
-      if (state.h264Decoder.decodeQueueSize > 3) return;
+      // 严禁在解码前丢弃 P 帧（会破坏 GOP 参考链导致花屏），丢帧只在 rAF 渲染已解码帧时做
       const packet = concatUint8(new Uint8Array([0, 0, 0, 1]), nalu);
       try {
         const ts = Math.round((win.performance?.now?.() || Date.now()) * 1000);

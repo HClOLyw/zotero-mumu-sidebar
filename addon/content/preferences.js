@@ -141,11 +141,34 @@ var SupplementPreviewPrefs = {
   },
 };
 
-// Zotero 设置子页面加载后主动初始化（<vbox> 自身不触发 onload）
-if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => SupplementPreviewPrefs.init(), { once: true });
-} else {
-  SupplementPreviewPrefs.init();
-}
-window.addEventListener("load", () => SupplementPreviewPrefs.init(), { once: true });
-window.setTimeout(() => SupplementPreviewPrefs.init(), 80);
+// Zotero 的 _loadPane 先在沙箱执行 scripts，之后才把 XHTML 插入 DOM；
+// 因此使用 MutationObserver + 短轮询等待节点挂载后再绑定事件。
+(function bootstrapPrefsPane() {
+  const tryBind = () => {
+    const el = document.getElementById("sp-boss-key-input");
+    if (!el) return false;
+    SupplementPreviewPrefs.init();
+    return el.dataset.spBound === "1";
+  };
+
+  if (tryBind()) return;
+
+  let attempts = 0;
+  const timer = window.setInterval(() => {
+    attempts++;
+    if (tryBind() || attempts >= 60) {
+      window.clearInterval(timer);
+    }
+  }, 50);
+
+  if (typeof MutationObserver !== "undefined" && document.documentElement) {
+    const obs = new MutationObserver(() => {
+      if (tryBind()) {
+        obs.disconnect();
+        window.clearInterval(timer);
+      }
+    });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+    window.setTimeout(() => obs.disconnect(), 5000);
+  }
+})();
