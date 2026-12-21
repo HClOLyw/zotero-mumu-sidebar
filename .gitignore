@@ -1,0 +1,6 @@
+.tmp-zotero-data/
+.tmp-zotero-profile/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

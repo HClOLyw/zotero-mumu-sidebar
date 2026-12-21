@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Supplement Preview",
+  "version": "0.1.6",
+  "description": "Disguised right-pane supplement preview tab that silently mirrors local MuMu Android emulator in Zotero 10.",
+  "applications": {
+    "zotero": {
+      "id": "supplement-preview@mumu.local",
+      "update_url": "https://localhost/supplement-preview/updates.json",
+      "strict_min_version": "7.0",
+      "strict_max_version": "10.0.*"
+    }
+  }
+}

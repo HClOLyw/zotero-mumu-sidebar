@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Supplement Preview</title>
+  <style>
+    :root {
+      --bg: #f6f6f7;
+      --surface: #ffffff;
+      --border: #dcdde0;
+      --text: #2c2e33;
+      --muted: #6e7380;
+      --accent: #3b6ea5;
+      --btn-hover: #eaecef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1e1f22;
+        --surface: #26282c;
+        --border: #383b42;
+        --text: #dcdfe4;
+        --muted: #8e94a0;
+        --accent: #6ea3db;
+        --btn-hover: #32353b;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      user-select: none;
+    }
+    .root {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 6px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #9aa0a6;
+      flex-shrink: 0;
+    }
+    .status-dot.ok { background: #34a853; }
+    .status-dot.paused { background: #fbbc04; }
+    .status-text {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 11px;
+      cursor: pointer;
+      line-height: 1.4;
+    }
+    .btn:hover { background: var(--btn-hover); }
+    .btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 100%;
+      display: none;
+      cursor: pointer;
+      touch-action: none;
+      transition: opacity 0.12s ease, filter 0.12s ease;
+    }
+    canvas.ready {
+      display: block;
+    }
+    canvas.grayscale {
+      filter: grayscale(100%) contrast(0.95);
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 16px;
+      text-align: center;
+      color: var(--muted);
+      background: var(--bg);
+    }
+    .overlay.hidden { display: none; }
+    .overlay-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+    .bottombar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 4px 6px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      opacity: 0.92;
+      transition: opacity 0.15s ease;
+    }
+    .bottombar:hover { opacity: 1; }
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .opacity-slider {
+      width: 48px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .text-input {
+      flex: 1;
+      min-width: 68px;
+      max-width: 110px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 2px 5px;
+      font-size: 11px;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="root">
+    <div class="topbar">
+      <span id="dot" class="status-dot"></span>
+      <span id="statusText" class="status-text">就绪</span>
+      <button id="btnMode" class="btn" title="切换 H.264 / PNG 模式">H264</button>
+      <button id="btnGray" class="btn" title="灰度显示">灰度</button>
+      <button id="btnReconnect" class="btn" title="重新连接 ADB">重连</button>
+    </div>
+
+    <div class="stage" id="stage">
+      <canvas id="screen" tabindex="0"></canvas>
+      <div id="overlay" class="overlay">
+        <div id="overlayMsg">尚未检测到在线的 MuMu 实例</div>
+        <div class="overlay-actions">
+          <button id="btnConnectNow" class="btn">连接 MuMu ADB</button>
+          <button id="btnLaunchMuMu" class="btn">启动 MuMu 实例</button>
+        </div>
+        <div style="font-size: 11px; opacity: 0.8;">老板键：Ctrl + Shift + H（纯静音模式）</div>
+      </div>
+    </div>
+
+    <div class="bottombar">
+      <div class="nav-group">
+        <button class="btn" data-key="4" title="返回">◁</button>
+        <button class="btn" data-key="3" title="主页">○</button>
+        <button class="btn" data-key="187" title="多任务">□</button>
+        <input id="textInput" class="text-input" placeholder="输入英文回车" title="输入 ASCII 文本后按回车发送" />
+      </div>
+      <div class="nav-group">
+        <input id="opacitySlider" class="opacity-slider" type="range" min="25" max="100" value="100" title="伪装透明度" />
+        <button id="btnPause" class="btn" title="暂停/恢复画面">暂停</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const TOKEN = params.get("token") || "";
+    const authHeaders = { "x-bridge-token": TOKEN, "Content-Type": "application/json" };
+
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const dot = document.getElementById("dot");
+    const statusText = document.getElementById("statusText");
+    const overlay = document.getElementById("overlay");
+    const overlayMsg = document.getElementById("overlayMsg");
+    const btnMode = document.getElementById("btnMode");
+    const btnGray = document.getElementById("btnGray");
+    const btnPause = document.getElementById("btnPause");
+    const opacitySlider = document.getElementById("opacitySlider");
+    const textInput = document.getElementById("textInput");
+
+    let ws = null;
+    let connectedSerial = "";
+    let deviceWidth = 720;
+    let deviceHeight = 1280;
+    let currentMode = "h264";
+    let paused = false;
+    let bossCamouflage = false;
+    let firstMuMuIndex = "1";
+    let h264Decoder = null;
+    let h264ReadyForDelta = false;
+    let h264ErrorCount = 0;
+    let annexBBuffer = new Uint8Array(0);
+    let lastSps = null;
+    let lastPps = null;
+    let frameTimestamp = 0;
+    let pointerDown = null;
+
+    function setStatus(text, state = "") {
+      statusText.textContent = text;
+      dot.className = "status-dot" + (state ? " " + state : "");
+    }
+
+    function showOverlay(msg) {
+      overlayMsg.textContent = msg;
+      overlay.classList.remove("hidden");
+    }
+
+    function hideOverlay() {
+      overlay.classList.add("hidden");
+    }
+
+    function sendWs(obj) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+      }
+    }
+
+    function formatConnectedStatus() {
+      const target = connectedSerial ? ` ${connectedSerial}` : "";
+      return `已连接${target} · ${currentMode.toUpperCase()}`;
+    }
+
+    function triggerBossKey() {
+      bossCamouflage = true;
+      setPaused(true, true);
+      canvas.classList.remove("ready");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      showOverlay("暂无可预览的补充附件");
+      setStatus("就绪", "");
+      try {
+        window.parent.postMessage({ type: "zotero-mumu-boss-key" }, "*");
+      } catch {}
+    }
+
+    function setPaused(nextPaused, silentStatus = false) {
+      paused = Boolean(nextPaused);
+      if (!paused) bossCamouflage = false;
+      btnPause.textContent = paused ? "恢复" : "暂停";
+      btnPause.classList.toggle("active", paused);
+      sendWs({ type: "pause", paused });
+      if (silentStatus) return;
+      if (paused) {
+        setStatus("已暂停", "paused");
+      } else {
+        setStatus(formatConnectedStatus(), "ok");
+      }
+    }
+
+    // --- H.264 Annex-B 解析与 WebCodecs 解码 ---
+    function resetH264Decoder() {
+      if (h264Decoder) {
+        try { h264Decoder.close(); } catch {}
+        h264Decoder = null;
+      }
+      h264ReadyForDelta = false;
+      annexBBuffer = new Uint8Array(0);
+      lastSps = null;
+      lastPps = null;
+    }
+
+    function toHex2(n) {
+      return n.toString(16).padStart(2, "0").toUpperCase();
+    }
+
+    function concatUint8(a, b) {
+      const out = new Uint8Array(a.length + b.length);
+      out.set(a, 0);
+      out.set(b, a.length);
+      return out;
+    }
+
+    function findStartCode(buf, from) {
+      for (let i = from; i < buf.length - 3; i++) {
+        if (buf[i] === 0 && buf[i + 1] === 0) {
+          if (buf[i + 2] === 1) return { index: i, length: 3 };
+          if (buf[i + 2] === 0 && buf[i + 3] === 1) return { index: i, length: 4 };
+        }
+      }
+      return null;
+    }
+
+    function ensureH264Decoder(sps) {
+      if (typeof VideoDecoder === "undefined") {
+        sendWs({ type: "fallback-png" });
+        return false;
+      }
+      if (h264Decoder && h264Decoder.state === "configured") return true;
+      const codec = `avc1.${toHex2(sps[1])}${toHex2(sps[2])}${toHex2(sps[3])}`;
+      h264Decoder = new VideoDecoder({
+        output: (frame) => {
+          if (paused || bossCamouflage) {
+            frame.close();
+            return;
+          }
+          hideOverlay();
+          canvas.classList.add("ready");
+          if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
+            canvas.width = frame.displayWidth;
+            canvas.height = frame.displayHeight;
+          }
+          ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+          frame.close();
+        },
+        error: () => {
+          h264ErrorCount++;
+          resetH264Decoder();
+          if (h264ErrorCount >= 2) {
+            sendWs({ type: "fallback-png" });
+          }
+        },
+      });
+      h264Decoder.configure({
+        codec,
+        optimizeForLatency: true,
+      });
+      h264ReadyForDelta = false;
+      return true;
+    }
+
+    function handleNalu(nalu) {
+      if (!nalu || nalu.length === 0) return;
+      const nalType = nalu[0] & 0x1f;
+      if (nalType === 7) {
+        lastSps = nalu;
+        return;
+      }
+      if (nalType === 8) {
+        lastPps = nalu;
+        return;
+      }
+      if (nalType === 5) {
+        if (!lastSps || !lastPps) return;
+        if (!ensureH264Decoder(lastSps)) return;
+        const sc = new Uint8Array([0, 0, 0, 1]);
+        const accessUnit = new Uint8Array(
+          sc.length + lastSps.length + sc.length + lastPps.length + sc.length + nalu.length
+        );
+        let off = 0;
+        accessUnit.set(sc, off); off += sc.length;
+        accessUnit.set(lastSps, off); off += lastSps.length;
+        accessUnit.set(sc, off); off += sc.length;
+        accessUnit.set(lastPps, off); off += lastPps.length;
+        accessUnit.set(sc, off); off += sc.length;
+        accessUnit.set(nalu, off);
+        try {
+          h264Decoder.decode(new EncodedVideoChunk({
+            type: "key",
+            timestamp: frameTimestamp += 33333,
+            data: accessUnit,
+          }));
+          h264ReadyForDelta = true;
+        } catch {
+          resetH264Decoder();
+        }
+        return;
+      }
+      if (nalType === 1 && h264ReadyForDelta && h264Decoder && h264Decoder.state === "configured") {
+        const sc = new Uint8Array([0, 0, 0, 1]);
+        const packet = concatUint8(sc, nalu);
+        try {
+          h264Decoder.decode(new EncodedVideoChunk({
+            type: "delta",
+            timestamp: frameTimestamp += 33333,
+            data: packet,
+          }));
+        } catch {
+          resetH264Decoder();
+        }
+      }
+    }
+
+    function pushH264Chunk(bytes) {
+      annexBBuffer = concatUint8(annexBBuffer, bytes);
+      if (annexBBuffer.length > 2 * 1024 * 1024) {
+        annexBBuffer = annexBBuffer.slice(annexBBuffer.length - 512 * 1024);
+      }
+      let first = findStartCode(annexBBuffer, 0);
+      if (!first) return;
+      while (first) {
+        const next = findStartCode(annexBBuffer, first.index + first.length);
+        if (!next) {
+          if (first.index > 0) annexBBuffer = annexBBuffer.slice(first.index);
+          break;
+        }
+        const nalu = annexBBuffer.slice(first.index + first.length, next.index);
+        handleNalu(nalu);
+        annexBBuffer = annexBBuffer.slice(next.index);
+        first = findStartCode(annexBBuffer, 0);
+      }
+    }
+
+    // --- PNG 兼容帧渲染 ---
+    let pngDrawing = false;
+    async function renderPngFrame(bytes) {
+      if (pngDrawing) return;
+      pngDrawing = true;
+      try {
+        const blob = new Blob([bytes], { type: "image/png" });
+        const bmp = await createImageBitmap(blob);
+        if (paused || bossCamouflage) {
+          bmp.close();
+          return;
+        }
+        hideOverlay();
+        canvas.classList.add("ready");
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+      } catch {
+        // 忽略单帧解码错误
+      } finally {
+        pngDrawing = false;
+      }
+    }
+
+    // --- 坐标映射与触控注入 ---
+    function toDeviceCoords(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const nx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const ny = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      return {
+        x: Math.round(nx * deviceWidth),
+        y: Math.round(ny * deviceHeight),
+      };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || paused) return;
+      canvas.focus();
+      const pt = toDeviceCoords(e.clientX, e.clientY);
+      if (!pt) return;
+      pointerDown = { ...pt, time: Date.now() };
+      canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener("pointerup", (e) => {
+      if (!pointerDown || paused) return;
+      const pt = toDeviceCoords(e.clientX, e.clientY);
+      const start = pointerDown;
+      pointerDown = null;
+      if (!pt) return;
+      const dx = pt.x - start.x;
+      const dy = pt.y - start.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 14) {
+        sendWs({ type: "tap", x: pt.x, y: pt.y });
+      } else {
+        const dur = Math.max(60, Math.min(800, Date.now() - start.time));
+        sendWs({ type: "swipe", x1: start.x, y1: start.y, x2: pt.x, y2: pt.y, duration: dur });
+      }
+    });
+
+    let wheelLock = 0;
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (paused) return;
+      const now = Date.now();
+      if (now - wheelLock < 110) return;
+      wheelLock = now;
+      const pt = toDeviceCoords(e.clientX, e.clientY) || { x: deviceWidth / 2, y: deviceHeight / 2 };
+      const delta = e.deltaY > 0 ? -Math.round(deviceHeight * 0.24) : Math.round(deviceHeight * 0.24);
+      sendWs({
+        type: "swipe",
+        x1: pt.x,
+        y1: pt.y,
+        x2: pt.x,
+        y2: Math.max(40, Math.min(deviceHeight - 40, pt.y + delta)),
+        duration: 160,
+      });
+    }, { passive: false });
+
+    // 快捷键 & 老板键
+    window.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        triggerBossKey();
+        return;
+      }
+      if (document.activeElement === textInput) return;
+      if (e.key === "Escape") sendWs({ type: "key", code: 4 });
+      else if (e.key === "Backspace") sendWs({ type: "key", code: 67 });
+      else if (e.key === "Enter") sendWs({ type: "key", code: 66 });
+    });
+
+    textInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && textInput.value.trim()) {
+        sendWs({ type: "text", text: textInput.value.trim() });
+        textInput.value = "";
+      }
+    });
+
+    document.querySelectorAll("[data-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendWs({ type: "key", code: Number(btn.dataset.key) });
+      });
+    });
+
+    btnGray.addEventListener("click", () => {
+      const next = !canvas.classList.contains("grayscale");
+      canvas.classList.toggle("grayscale", next);
+      btnGray.classList.toggle("active", next);
+    });
+
+    opacitySlider.addEventListener("input", () => {
+      canvas.style.opacity = String(Number(opacitySlider.value) / 100);
+    });
+
+    btnPause.addEventListener("click", () => setPaused(!paused));
+
+    btnMode.addEventListener("click", async () => {
+      const next = currentMode === "h264" ? "png" : "h264";
+      resetH264Decoder();
+      await fetch(`/api/mode?token=${encodeURIComponent(TOKEN)}`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ mode: next }),
+      });
+    });
+
+    async function doConnect() {
+      setStatus("正在连接 MuMu ADB...");
+      const res = await fetch(`/api/connect?token=${encodeURIComponent(TOKEN)}`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (data.connected) {
+        connectedSerial = data.serial || connectedSerial;
+        deviceWidth = data.width || deviceWidth;
+        deviceHeight = data.height || deviceHeight;
+        setStatus(formatConnectedStatus(), "ok");
+        hideOverlay();
+      } else {
+        setStatus("未找到在线 MuMu 实例");
+        showOverlay("未检测到运行中的 MuMu 实例，请先启动模拟器或点击下方按钮");
+      }
+    }
+
+    async function refreshInstances() {
+      try {
+        const res = await fetch(`/api/status?token=${encodeURIComponent(TOKEN)}`);
+        const data = await res.json();
+        if (Array.isArray(data.instances) && data.instances.length > 0) {
+          firstMuMuIndex = data.instances[0].index;
+          document.getElementById("btnLaunchMuMu").textContent = `启动 ${data.instances[0].name}`;
+        }
+      } catch {}
+    }
+
+    document.getElementById("btnReconnect").addEventListener("click", doConnect);
+    document.getElementById("btnConnectNow").addEventListener("click", doConnect);
+    document.getElementById("btnLaunchMuMu").addEventListener("click", async () => {
+      setStatus("正在启动 MuMu...");
+      showOverlay("已发送启动指令，等待 MuMu 开机（约 10–25 秒）...");
+      await fetch(`/api/launch?token=${encodeURIComponent(TOKEN)}`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ index: firstMuMuIndex }),
+      });
+      setTimeout(doConnect, 6000);
+      setTimeout(doConnect, 14000);
+    });
+
+    // 接收来自 Zotero 插件父窗口的暂停/恢复指令
+    window.addEventListener("message", (e) => {
+      const msg = e.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "zotero-mumu-pause") {
+        setPaused(Boolean(msg.paused));
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && !paused) {
+        sendWs({ type: "pause", paused: true });
+      } else if (!document.hidden && !paused) {
+        sendWs({ type: "pause", paused: false });
+      }
+    });
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws?token=${encodeURIComponent(TOKEN)}`);
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        setStatus("桥接已连，等待设备...");
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "hello" || msg.type === "device-connected") {
+            connectedSerial = msg.serial || connectedSerial;
+            deviceWidth = msg.width || deviceWidth;
+            deviceHeight = msg.height || deviceHeight;
+            currentMode = msg.mode || currentMode;
+            btnMode.textContent = currentMode.toUpperCase();
+            if (msg.connected) {
+              setStatus(formatConnectedStatus(), "ok");
+              hideOverlay();
+            } else {
+              showOverlay("尚未检测到运行中的 MuMu 实例");
+            }
+          } else if (msg.type === "mode-changed" || msg.type === "notice") {
+            if (msg.mode) {
+              currentMode = msg.mode;
+              btnMode.textContent = currentMode.toUpperCase();
+              resetH264Decoder();
+              setStatus(formatConnectedStatus(), "ok");
+            }
+          }
+          return;
+        }
+
+        const view = new Uint8Array(ev.data);
+        if (view.length < 2) return;
+        const typeByte = view[0];
+        const payload = view.subarray(1);
+        if (typeByte === 0x01) {
+          pushH264Chunk(payload);
+        } else if (typeByte === 0x02) {
+          renderPngFrame(payload);
+        }
+      };
+
+      ws.onclose = () => {
+        resetH264Decoder();
+        setStatus("本地桥接已断开，正在重连...");
+        setTimeout(connectWs, 2000);
+      };
+    }
+
+    refreshInstances();
+    connectWs();
+  </script>
+</body>
+</html>

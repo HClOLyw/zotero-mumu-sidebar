@@ -1,0 +1,11 @@
+{
+  "name": "zotero-mumu-sidebar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zotero 10 sidebar plugin that streams local MuMu Android emulator silently into a disguised right-pane tab.",
+  "scripts": {
+    "start:bridge": "node bridge/server.mjs",
+    "build:xpi": "node scripts/build-xpi.mjs"
+  }
+}
