@@ -1063,12 +1063,12 @@ function registerMenus() {
       menus: [
         {
           menuType: "menuitem",
-          label: "切换补充预览（老板键 Ctrl+Shift+H）",
+          l10nID: "supplement-preview-menu-boss",
           onCommand: () => toggleBossMode(Zotero.getMainWindow()),
         },
         {
           menuType: "menuitem",
-          label: "重启本地 MuMu 桥接服务",
+          l10nID: "supplement-preview-menu-restart",
           onCommand: () => {
             restartBridgeAndReload();
           },
