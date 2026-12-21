@@ -10,6 +10,7 @@ let bridgeProc = null;
 let bridgeToken = "";
 let bridgePort = 17891;
 let registeredSectionID = null;
+let registeredPrefPaneID = null;
 let registeredMenuIDs = [];
 let bossHidden = false;
 
@@ -31,6 +32,30 @@ function getPref(name, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function matchesBossKey(e) {
+  const raw = String(getPref("bossKey", "Ctrl+Shift+H") || "").trim();
+  if (!raw || raw.toUpperCase() === "NONE") return false;
+  const tokens = raw.split("+").map((t) => t.trim().toLowerCase()).filter(Boolean);
+  if (tokens.length === 0) return false;
+
+  const needCtrl = tokens.includes("ctrl") || tokens.includes("control");
+  const needAlt = tokens.includes("alt");
+  const needShift = tokens.includes("shift");
+  const needMeta = tokens.includes("meta") || tokens.includes("cmd");
+  const keyToken = tokens.find(
+    (t) => !["ctrl", "control", "alt", "shift", "meta", "cmd"].includes(t)
+  );
+  if (!keyToken) return false;
+
+  if (Boolean(e.ctrlKey) !== needCtrl) return false;
+  if (Boolean(e.altKey) !== needAlt) return false;
+  if (Boolean(e.shiftKey) !== needShift) return false;
+  if (Boolean(e.metaKey) !== needMeta) return false;
+
+  const evKey = e.key === " " ? "space" : String(e.key || "").toLowerCase();
+  return evKey === keyToken;
 }
 
 function generateToken() {
@@ -250,12 +275,14 @@ function createPlayerState(win) {
   navLeft.append(btnBack, btnHome, btnRecents, textInput);
 
   const navRight = el(doc, "div", "display: flex; align-items: center; gap: 4px;");
+  const defaultOpacity = Math.max(25, Math.min(100, Number(getPref("defaultOpacity", 100)) || 100));
   const opacitySlider = el(doc, "input", "width: 48px; cursor: pointer;");
   opacitySlider.type = "range";
   opacitySlider.min = "25";
   opacitySlider.max = "100";
-  opacitySlider.value = "100";
+  opacitySlider.value = String(defaultOpacity);
   opacitySlider.title = "透明度";
+  canvas.style.opacity = String(defaultOpacity / 100);
   const btnPause = el(doc, "button", btnStyle, "暂停");
   navRight.append(opacitySlider, btnPause);
   bottombar.append(navLeft, navRight);
@@ -288,7 +315,7 @@ function createPlayerState(win) {
     currentMode: "h264",
     paused: false,
     bossCamouflage: false,
-    colorMode: "blend", // "blend" | "gray" | "normal"
+    colorMode: String(getPref("defaultColorMode", "blend")), // "blend" | "gray" | "normal"
     sidebarBg: "#f6f6f7",
     sidebarIsDark: false,
     frameIsDark: false,
@@ -1018,7 +1045,7 @@ function attachWindow(win) {
 
   const state = getOrCreateWindowState(win);
   state.keyHandler = (e) => {
-    if (e.ctrlKey && e.shiftKey && e.key?.toLowerCase() === "h") {
+    if (matchesBossKey(e)) {
       e.preventDefault();
       e.stopPropagation();
       toggleBossMode(win);
@@ -1042,6 +1069,23 @@ function detachWindow(win) {
 function install() {}
 function uninstall() {}
 
+async function registerPrefPane() {
+  if (!Zotero.PreferencePanes?.register) return;
+  try {
+    registeredPrefPaneID = await Zotero.PreferencePanes.register({
+      pluginID: PLUGIN_ID,
+      id: "supplement-preview-prefpane",
+      label: "补充预览",
+      image: "content/icons/preview-20.svg",
+      src: "content/preferences.xhtml",
+      scripts: ["content/preferences.js"],
+    });
+    log(`Registered preference pane: ${registeredPrefPaneID}`);
+  } catch (err) {
+    log(`PreferencePanes.register error: ${err}`);
+  }
+}
+
 async function startup({ rootURI: uri }) {
   rootURI = uri;
   const mainWin = Zotero.getMainWindow();
@@ -1055,6 +1099,7 @@ async function startup({ rootURI: uri }) {
     attachWindow(mainWin);
   }
   registerSidebarSection();
+  await registerPrefPane();
   registerMenus();
 }
 
@@ -1078,6 +1123,15 @@ async function shutdown() {
       // ignore
     }
     registeredSectionID = null;
+  }
+
+  if (registeredPrefPaneID && Zotero.PreferencePanes?.unregister) {
+    try {
+      Zotero.PreferencePanes.unregister(registeredPrefPaneID);
+    } catch {
+      // ignore
+    }
+    registeredPrefPaneID = null;
   }
 
   if (Zotero.MenuManager?.unregisterMenu) {

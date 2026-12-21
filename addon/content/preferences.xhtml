@@ -1,0 +1,77 @@
+<vbox id="supplement-preview-prefpane-root"
+      xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml"
+      onload="SupplementPreviewPrefs.init()">
+
+  <groupbox>
+    <label><html:h2>老板键设置</html:h2></label>
+    <html:div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 2px;">
+      <html:div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <html:span style="min-width: 84px;">老板键快捷键：</html:span>
+        <html:input id="sp-boss-key-input"
+                    type="text"
+                    readonly="readonly"
+                    placeholder="点击后按下组合键，如 Ctrl+Shift+H"
+                    style="width: 220px; padding: 4px 8px; border: 1px solid #bbb; border-radius: 4px; cursor: pointer;" />
+        <html:button id="sp-boss-key-reset" type="button" style="padding: 4px 10px; cursor: pointer;">
+          恢复默认 (Ctrl+Shift+H)
+        </html:button>
+        <html:button id="sp-boss-key-clear" type="button" style="padding: 4px 10px; cursor: pointer;">
+          禁用
+        </html:button>
+      </html:div>
+      <html:div id="sp-boss-key-tip" style="font-size: 12px; opacity: 0.75;">
+        点击输入框后直接按下想要的组合键（支持 Ctrl / Alt / Shift + 字母、数字或 F1–F12），修改后立即生效，无需重启 Zotero。
+      </html:div>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>外观与伪装</html:h2></label>
+    <html:div style="display: flex; flex-direction: column; gap: 10px; padding: 4px 2px;">
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 84px;">默认色彩模式：</html:span>
+        <html:select id="sp-color-mode" style="padding: 4px 8px; border-radius: 4px;">
+          <html:option value="blend">融色伪装（自动提取侧边栏底色，推荐）</html:option>
+          <html:option value="gray">纯灰度</html:option>
+          <html:option value="normal">原色</html:option>
+        </html:select>
+      </html:div>
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 84px;">默认透明度：</html:span>
+        <html:input id="sp-opacity-range" type="range" min="25" max="100" value="100" style="width: 160px;" />
+        <html:span id="sp-opacity-label">100%</html:span>
+      </html:div>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>本地 MuMu 与桥接路径（高级）</html:h2></label>
+    <html:div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 2px;">
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 110px;">Node.js 路径：</html:span>
+        <html:input id="sp-node-path" type="text" style="flex: 1; padding: 4px 6px;" />
+      </html:div>
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 110px;">Bridge 脚本路径：</html:span>
+        <html:input id="sp-bridge-script" type="text" style="flex: 1; padding: 4px 6px;" />
+      </html:div>
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 110px;">MuMu adb.exe：</html:span>
+        <html:input id="sp-adb-path" type="text" style="flex: 1; padding: 4px 6px;" />
+      </html:div>
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 110px;">MuMuManager：</html:span>
+        <html:input id="sp-manager-path" type="text" style="flex: 1; padding: 4px 6px;" />
+      </html:div>
+      <html:div style="display: flex; align-items: center; gap: 8px;">
+        <html:span style="min-width: 110px;">起始端口：</html:span>
+        <html:input id="sp-port" type="number" min="1024" max="65535" style="width: 100px; padding: 4px 6px;" />
+        <html:button id="sp-save-paths" type="button" style="padding: 4px 12px; cursor: pointer;">
+          保存高级配置
+        </html:button>
+        <html:span id="sp-save-status" style="font-size: 12px; color: #2e7d32;"></html:span>
+      </html:div>
+    </html:div>
+  </groupbox>
+</vbox>

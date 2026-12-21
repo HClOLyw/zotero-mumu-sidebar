@@ -40,17 +40,13 @@ zotero-mumu-sidebar/
 - **隐藏工具栏**：鼠标移到画面**顶部边缘**可切换 `H264/PNG`、`融色/灰度/原色`、`重连`；移到**底部边缘**可使用返回 `◁`、主页 `○`、多任务 `□`、英文输入、透明度调节与暂停。
 - **老板键**：`Ctrl + Shift + H`（一键暂停隐藏并切回「信息」面板）。
 
-## 自定义路径（非默认安装目录时）
+## 插件设置（集成在 Zotero 原生设置中）
 
-如果本机 Node.js、项目目录或 MuMu 模拟器路径不同，可在 Zotero **设置 → 高级 → 配置编辑器** 中修改以下配置项：
+打开 Zotero **编辑 → 设置（Settings）**，在左侧栏选择 **「补充预览」**，即可可视化配置：
 
-| 配置项 | 说明 | 默认值 |
-| --- | --- | --- |
-| `extensions.supplementPreview.nodePath` | Node.js 可执行文件路径 | `C:\Program Files\nodejs\node.exe` |
-| `extensions.supplementPreview.bridgeScript` | 本地桥接脚本路径 | `d:\parttime\zotero-mumu-sidebar\bridge\server.mjs` |
-| `extensions.supplementPreview.adbPath` | MuMu 自带 `adb.exe` 路径 | `D:\MuMuPlayer\nx_main\adb.exe` |
-| `extensions.supplementPreview.managerPath` | `MuMuManager.exe` 路径 | `D:\MuMuPlayer\nx_main\MuMuManager.exe` |
-| `extensions.supplementPreview.port` | 本地桥接起始端口（冲突时自动顺延） | `17891` |
+- **老板键快捷键**：点击输入框直接录制任意组合键（支持 `Ctrl / Alt / Shift + 字母/数字` 或 `F1–F12`），支持一键恢复默认（`Ctrl+Shift+H`）或禁用，**保存后立即生效，无需重启 Zotero**。
+- **外观与伪装**：可设置默认色彩模式（`融色伪装` / `纯灰度` / `原色`）与默认透明度。
+- **高级路径**：可直接修改 `Node.js`、`Bridge 脚本`、`MuMu adb.exe`、`MuMuManager.exe` 路径及起始端口（无需手动去翻高级配置编辑器）。
 
 ## 本地二次开发与打包
 
