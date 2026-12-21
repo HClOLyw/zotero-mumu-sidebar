@@ -4,5 +4,7 @@ supplement-preview-sidenav =
     .tooltiptext = Supplement Preview
 supplement-preview-menu-boss =
     .label = Toggle Supplement Preview (Ctrl+Shift+H)
+supplement-preview-menu-wheel-lock =
+    .label = Toggle Global Wheel Lock to Preview
 supplement-preview-menu-restart =
     .label = Restart Local MuMu Bridge

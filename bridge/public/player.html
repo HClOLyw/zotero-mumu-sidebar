@@ -230,7 +230,6 @@
     let firstMuMuIndex = "1";
     let h264Decoder = null;
     let h264ReadyForDelta = false;
-    let h264ErrorCount = 0;
     let annexBBuffer = new Uint8Array(0);
     let lastSps = null;
     let lastPps = null;
@@ -321,6 +320,11 @@
       return null;
     }
 
+    function fallbackToPng() {
+      resetH264Decoder();
+      sendWs({ type: "fallback-png" });
+    }
+
     function ensureH264Decoder(sps) {
       if (typeof VideoDecoder === "undefined") {
         sendWs({ type: "fallback-png" });
@@ -343,13 +347,7 @@
           ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
           frame.close();
         },
-        error: () => {
-          h264ErrorCount++;
-          resetH264Decoder();
-          if (h264ErrorCount >= 2) {
-            sendWs({ type: "fallback-png" });
-          }
-        },
+        error: fallbackToPng,
       });
       h264Decoder.configure({
         codec,
@@ -372,7 +370,11 @@
       }
       if (nalType === 5) {
         if (!lastSps || !lastPps) return;
-        if (!ensureH264Decoder(lastSps)) return;
+        try {
+          if (!ensureH264Decoder(lastSps)) return;
+        } catch {
+          return fallbackToPng();
+        }
         const sc = new Uint8Array([0, 0, 0, 1]);
         const accessUnit = new Uint8Array(
           sc.length + lastSps.length + sc.length + lastPps.length + sc.length + nalu.length
@@ -392,7 +394,7 @@
           }));
           h264ReadyForDelta = true;
         } catch {
-          resetH264Decoder();
+          fallbackToPng();
         }
         return;
       }
@@ -406,7 +408,7 @@
             data: packet,
           }));
         } catch {
-          resetH264Decoder();
+          fallbackToPng();
         }
       }
     }
@@ -631,6 +633,7 @@
       ws.binaryType = "arraybuffer";
 
       ws.onopen = () => {
+        if (paused || document.hidden) sendWs({ type: "pause", paused: true });
         setStatus("桥接已连，等待设备...");
       };
 
@@ -638,7 +641,7 @@
         if (typeof ev.data === "string") {
           const msg = JSON.parse(ev.data);
           if (msg.type === "hello" || msg.type === "device-connected") {
-            connectedSerial = msg.serial || connectedSerial;
+            connectedSerial = msg.serial || "";
             deviceWidth = msg.width || deviceWidth;
             deviceHeight = msg.height || deviceHeight;
             currentMode = msg.mode || currentMode;

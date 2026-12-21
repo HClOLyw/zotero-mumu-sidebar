@@ -5,6 +5,7 @@ async function main() {
   const conn = await ctrl.autoConnect();
   console.log("[1] autoConnect:", conn);
   if (!conn.connected) process.exit(1);
+  console.log("[1] touch device:", ctrl.touchDevice || "ADB gesture fallback");
 
   // Test PNG screencap timing
   const t0 = Date.now();

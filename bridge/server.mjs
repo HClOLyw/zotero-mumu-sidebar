@@ -59,7 +59,7 @@ function broadcastBinary(typeByte, buf) {
   // H.264 P 帧不能在 GOP 中途丢包，否则会花屏；仅在极端 4MB 堆积时才保护
   const maxBuf = typeByte === 0x03 ? 4 * 1024 * 1024 : 512 * 1024;
   for (const ws of clients) {
-    if (!ws.closed && ws.bufferedAmount < maxBuf) {
+    if (!ws.closed && !ws.paused && ws.bufferedAmount < maxBuf) {
       ws.sendBinary(framed);
     }
   }
@@ -98,12 +98,12 @@ function startPngLoop() {
   stopStreaming();
   if (streamPaused || clients.size === 0 || !controller.serial) return;
   const intervalMs = Math.max(80, Math.round(1000 / Math.max(1, targetFps)));
-  streamTimer = setInterval(async () => {
+  const timer = streamTimer = setInterval(async () => {
     if (pngInFlight || streamPaused || clients.size === 0 || !controller.serial) return;
     pngInFlight = true;
     try {
       const png = await controller.capturePngBuffer();
-      broadcastBinary(0x02, png);
+      if (timer === streamTimer) broadcastBinary(0x02, png);
     } catch {
       // 单帧失败忽略，避免打断循环
     } finally {
@@ -126,6 +126,7 @@ function startH264Loop() {
   let flushTimer = null;
 
   function flushTrailingNalu() {
+    if (h264Proc !== proc) return;
     flushTimer = null;
     if (naluBuf.length < 5) return;
     const sc = findStartCodeBuf(naluBuf, 0);
@@ -150,8 +151,9 @@ function startH264Loop() {
   });
 
   proc.stdout.on("data", (chunk) => {
+    if (h264Proc !== proc) return;
     receivedBytes += chunk.length;
-    h264FailCount = 0;
+    if (receivedBytes >= 256) h264FailCount = 0;
     if (flushTimer) {
       clearTimeout(flushTimer);
       flushTimer = null;
@@ -189,8 +191,8 @@ function startH264Loop() {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
-    flushTrailingNalu();
-    if (h264Proc === proc) h264Proc = null;
+    if (h264Proc !== proc) return;
+    h264Proc = null;
     if (streamPaused || clients.size === 0 || streamMode !== "h264" || !controller.serial) return;
 
     if (receivedBytes < 256) {
@@ -211,9 +213,8 @@ function startH264Loop() {
     h264RestartTimer = setTimeout(() => startH264Loop(), 250);
   });
 
-  proc.on("error", () => {
-    if (h264Proc === proc) h264Proc = null;
-  });
+  // spawn 失败后仍会触发 close，统一在那里计数并重试。
+  proc.on("error", () => {});
 }
 
 function ensureStreaming() {
@@ -226,6 +227,30 @@ function ensureStreaming() {
   } else {
     if (!streamTimer) startPngLoop();
   }
+}
+
+function updatePlayback(needsKeyframe = false) {
+  streamPaused = clients.size > 0 && [...clients].every((ws) => ws.paused);
+  // 新加入或恢复的解码器需要从 SPS/PPS 和关键帧开始。
+  if (needsKeyframe && streamMode === "h264" && h264Proc) stopStreaming();
+  ensureStreaming();
+}
+
+let pendingConnect;
+function connectDevice(target = "") {
+  if (pendingConnect) {
+    if (pendingConnect.target === target) return pendingConnect.promise;
+    return pendingConnect.promise.then(() => connectDevice(target));
+  }
+  const promise = controller.autoConnect(target).then((result) => {
+    stopStreaming();
+    h264FailCount = 0;
+    broadcastJson({ type: "device-connected", ...result, mode: streamMode });
+    ensureStreaming();
+    return result;
+  }).finally(() => { pendingConnect = null; });
+  pendingConnect = { target, promise };
+  return promise;
 }
 
 function checkAuth(req, urlObj) {
@@ -302,12 +327,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/connect" && req.method === "POST") {
     const body = await readJsonBody(req);
-    const result = await controller.autoConnect(body.target || "");
-    if (result.connected) {
-      h264FailCount = 0;
-      ensureStreaming();
-      broadcastJson({ type: "device-connected", ...result, mode: streamMode });
-    }
+    const result = await connectDevice(body.target || "");
     return sendJson(res, 200, result);
   }
 
@@ -340,6 +360,12 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, mode: streamMode, fps: targetFps });
   }
 
+  if (pathname === "/api/shutdown" && req.method === "POST") {
+    sendJson(res, 200, { ok: true });
+    setTimeout(() => gracefulExit(), 30);
+    return;
+  }
+
   sendJson(res, 404, { error: "Not Found" });
 });
 
@@ -354,7 +380,9 @@ server.on("upgrade", (req, socket) => {
   const ws = upgradeToWebSocket(req, socket);
   if (!ws) return;
 
+  ws.paused = urlObj.searchParams.get("paused") === "1";
   clients.add(ws);
+  streamPaused = [...clients].every((client) => client.paused);
   ws.sendText(
     JSON.stringify({
       type: "hello",
@@ -369,25 +397,42 @@ server.on("upgrade", (req, socket) => {
 
   // 客户端连入时若未连接设备，尝试自动连一次
   if (!controller.serial) {
-    controller.autoConnect().then((res) => {
-      if (res.connected) {
-        broadcastJson({ type: "device-connected", ...res, mode: streamMode });
-        ensureStreaming();
-      }
-    });
+    connectDevice();
   } else {
-    ensureStreaming();
+    updatePlayback(!ws.paused);
+  }
+
+  let gesture = null;
+  function releaseTouch(msg = {}) {
+    const start = gesture;
+    gesture = null;
+    if (!start || start.serial !== controller.serial) return;
+    if (start.direct) return controller.touchUp();
+    if (msg.cancelled) return;
+    const x = msg.x ?? start.lastX;
+    const y = msg.y ?? start.lastY;
+    const duration = Date.now() - start.time;
+    if (Math.hypot(x - start.x, y - start.y) < 6 && duration < 500) {
+      controller.tap(start.x, start.y);
+    } else {
+      controller.swipe(start.x, start.y, x, y, duration);
+    }
   }
 
   ws.on("message", (raw) => {
     try {
       const msg = JSON.parse(raw);
       if (msg.type === "touch-down") {
-        controller.touchDown(msg.x, msg.y);
+        gesture = { x: msg.x, y: msg.y, lastX: msg.x, lastY: msg.y,
+          time: Date.now(), serial: controller.serial, direct: controller.touchDown(msg.x, msg.y) };
       } else if (msg.type === "touch-move") {
-        controller.touchMove(msg.x, msg.y);
+        if (gesture) {
+          gesture.lastX = msg.x;
+          gesture.lastY = msg.y;
+          if (gesture.direct) controller.touchMove(msg.x, msg.y);
+        }
       } else if (msg.type === "touch-up") {
-        controller.touchUp();
+        releaseTouch(msg);
       } else if (msg.type === "wheel") {
         controller.wheelScroll(msg.x, msg.y, msg.deltaY, msg.stepPct);
       } else if (msg.type === "tap") {
@@ -399,9 +444,25 @@ server.on("upgrade", (req, socket) => {
       } else if (msg.type === "text") {
         controller.inputText(msg.text);
       } else if (msg.type === "pause") {
-        streamPaused = Boolean(msg.paused);
-        if (streamPaused) stopStreaming();
-        else ensureStreaming();
+        const wasPaused = ws.paused;
+        ws.paused = Boolean(msg.paused);
+        if (ws.paused) releaseTouch({ cancelled: true });
+        updatePlayback(wasPaused && !ws.paused);
+      } else if (msg.type === "request-keyframe") {
+        // 客户端错过首帧或解码器重置时，立即重启 H.264 推流发新 SPS/PPS/IDR，并附带一帧即时 PNG 兜底防白屏
+        if (controller.serial && !ws.paused) {
+          if (streamMode === "h264") {
+            updatePlayback(true);
+          }
+          controller.capturePngBuffer().then((png) => {
+            if (!ws.closed && !ws.paused) {
+              const framed = Buffer.allocUnsafe(1 + png.length);
+              framed[0] = 0x02;
+              png.copy(framed, 1);
+              ws.sendBinary(framed);
+            }
+          }).catch(() => {});
+        }
       } else if (msg.type === "fallback-png") {
         streamMode = "png";
         stopStreaming();
@@ -414,10 +475,9 @@ server.on("upgrade", (req, socket) => {
   });
 
   ws.on("close", () => {
+    releaseTouch({ cancelled: true });
     clients.delete(ws);
-    if (clients.size === 0) {
-      stopStreaming();
-    }
+    updatePlayback();
   });
 });
 

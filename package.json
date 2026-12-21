@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Zotero 10 sidebar plugin that streams local MuMu Android emulator silently into a disguised right-pane tab.",
   "scripts": {
+    "test": "node --test scripts/regression.test.mjs",
     "start:bridge": "node bridge/server.mjs",
     "build:xpi": "node scripts/build-xpi.mjs"
   }

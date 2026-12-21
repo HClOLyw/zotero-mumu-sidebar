@@ -150,35 +150,28 @@ export class MuMuAdbController {
     candidates.add("127.0.0.1:16416");
     candidates.add("127.0.0.1:7555");
 
-    // 先检查已在线设备
-    let devices = await this.listAdbDevices();
-    let online = devices.find((d) => d.state === "device");
-    if (online && (!preferredTarget || online.serial === preferredTarget)) {
-      this.serial = online.serial;
-      await this.refreshScreenSize();
-      return { connected: true, serial: this.serial, width: this.screenWidth, height: this.screenHeight };
-    }
-
-    // 逐个尝试 adb connect
-    for (const target of candidates) {
-      try {
-        await this.runAdb(["connect", target], 2500);
-      } catch {
-        // 忽略单个端口失败
+    // 仅自动选择 MuMu 候选地址，避免把输入发到其他在线手机。
+    const targets = preferredTarget ? [preferredTarget] : [...candidates];
+    const findOnline = (devices) => targets.find((target) =>
+      devices.some((d) => d.serial === target && d.state === "device")
+    );
+    let serial = findOnline(await this.listAdbDevices());
+    if (!serial) {
+      for (const target of targets) {
+        try {
+          await this.runAdb(["connect", target], 2500);
+        } catch {
+          // 忽略单个端口失败
+        }
       }
+      serial = findOnline(await this.listAdbDevices());
     }
 
-    devices = await this.listAdbDevices();
-    online = preferredTarget
-      ? devices.find((d) => d.serial === preferredTarget && d.state === "device")
-      : devices.find((d) => d.state === "device");
-
-    if (!online) {
-      this.serial = "";
+    this.dispose();
+    this.serial = serial || "";
+    if (!serial) {
       return { connected: false, serial: "", width: this.screenWidth, height: this.screenHeight };
     }
-
-    this.serial = online.serial;
     await this.refreshScreenSize();
     await this.detectTouchDevice();
     return { connected: true, serial: this.serial, width: this.screenWidth, height: this.screenHeight };
@@ -234,6 +227,10 @@ export class MuMuAdbController {
     });
     proc.on("error", () => {
       if (this.touchProc === proc) this.touchProc = null;
+    });
+    proc.stdin.on("error", () => {
+      if (this.touchProc === proc) this.touchProc = null;
+      proc.kill();
     });
     this.touchProc = proc;
     return proc;
@@ -392,6 +389,10 @@ export class MuMuAdbController {
     proc.on("error", () => {
       if (this.shellProc === proc) this.shellProc = null;
     });
+    proc.stdin.on("error", () => {
+      if (this.shellProc === proc) this.shellProc = null;
+      proc.kill();
+    });
     this.shellProc = proc;
     return proc;
   }
@@ -521,6 +522,8 @@ export class MuMuAdbController {
 
   dispose() {
     this._cancelWheelAnim();
+    this.touchActive = false;
+    this.touchDevice = null;
     if (this.touchProc) {
       try {
         this.touchProc.kill();
