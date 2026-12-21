@@ -6,21 +6,62 @@
     <label><html:h2>老板键设置</html:h2></label>
     <html:div style="display: flex; flex-direction: column; gap: 8px; padding: 4px 2px;">
       <html:div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-        <html:span style="min-width: 84px;">老板键快捷键：</html:span>
+        <html:span style="min-width: 84px;">快捷键录制：</html:span>
         <html:input id="sp-boss-key-input"
                     type="text"
                     readonly="readonly"
+                    inputmode="none"
                     placeholder="点击后按下组合键，如 Ctrl+Shift+H"
                     style="width: 220px; padding: 4px 8px; border: 1px solid #bbb; border-radius: 4px; cursor: pointer;" />
         <html:button id="sp-boss-key-reset" type="button" style="padding: 4px 10px; cursor: pointer;">
-          恢复默认 (Ctrl+Shift+H)
+          恢复默认
         </html:button>
         <html:button id="sp-boss-key-clear" type="button" style="padding: 4px 10px; cursor: pointer;">
           禁用
         </html:button>
       </html:div>
+      <html:div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <html:span style="min-width: 84px;">手动组合：</html:span>
+        <html:label style="display: inline-flex; align-items: center; gap: 3px; cursor: pointer;">
+          <html:input id="sp-mod-ctrl" type="checkbox" /> Ctrl
+        </html:label>
+        <html:label style="display: inline-flex; align-items: center; gap: 3px; cursor: pointer;">
+          <html:input id="sp-mod-alt" type="checkbox" /> Alt
+        </html:label>
+        <html:label style="display: inline-flex; align-items: center; gap: 3px; cursor: pointer;">
+          <html:input id="sp-mod-shift" type="checkbox" /> Shift
+        </html:label>
+        <html:span>+</html:span>
+        <html:select id="sp-main-key" style="padding: 3px 8px; border-radius: 4px;">
+          <html:option value="H">H</html:option>
+          <html:option value="Q">Q</html:option>
+          <html:option value="W">W</html:option>
+          <html:option value="E">E</html:option>
+          <html:option value="R">R</html:option>
+          <html:option value="A">A</html:option>
+          <html:option value="S">S</html:option>
+          <html:option value="D">D</html:option>
+          <html:option value="Z">Z</html:option>
+          <html:option value="X">X</html:option>
+          <html:option value="B">B</html:option>
+          <html:option value="M">M</html:option>
+          <html:option value="1">1</html:option>
+          <html:option value="2">2</html:option>
+          <html:option value="3">3</html:option>
+          <html:option value="Backquote">` (~)</html:option>
+          <html:option value="Space">Space</html:option>
+          <html:option value="F1">F1</html:option>
+          <html:option value="F2">F2</html:option>
+          <html:option value="F3">F3</html:option>
+          <html:option value="F4">F4</html:option>
+          <html:option value="F8">F8</html:option>
+          <html:option value="F9">F9</html:option>
+          <html:option value="F10">F10</html:option>
+          <html:option value="Escape">Escape</html:option>
+        </html:select>
+      </html:div>
       <html:div id="sp-boss-key-tip" style="font-size: 12px; opacity: 0.75;">
-        点击输入框后直接按下想要的组合键（支持 Ctrl / Alt / Shift + 字母、数字或 F1–F12），修改后立即生效，无需重启 Zotero。
+        既可直接点击上方输入框按组合键录制，也可用「手动组合」勾选（避免被输入法或系统热键拦截），修改后立即生效。
       </html:div>
     </html:div>
   </groupbox>

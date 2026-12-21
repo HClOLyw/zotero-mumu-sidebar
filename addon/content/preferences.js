@@ -16,28 +16,77 @@ var SupplementPreviewPrefs = {
     Zotero.Prefs.set(this.PREF_PREFIX + key, value, true);
   },
 
+  normalizePrimaryKey(e) {
+    // 优先解析物理键位 e.code，彻底避免中文输入法返回 "Process" 或 Shift 改变符号
+    const code = String(e.code || "");
+    if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+    if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+    if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+    if (code === "Backquote") return "Backquote";
+    if (code === "Space") return "Space";
+    if (code === "Escape") return "Escape";
+    if (code === "Minus") return "-";
+    if (code === "Equal") return "=";
+
+    const k = String(e.key || "");
+    if (!k || k === "Process" || k === "Unidentified" || k === "Dead") return "";
+    if (k === " ") return "Space";
+    if (k === "`" || k === "~") return "Backquote";
+    if (/^F([1-9]|1[0-2])$/i.test(k)) return k.toUpperCase();
+    if (k === "Escape") return "Escape";
+    if (k.length === 1) return k.toUpperCase();
+    return "";
+  },
+
   formatKeyEvent(e) {
-    const ignored = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
-    if (ignored.has(e.key)) return null;
+    const modKeys = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
+    const modCodes = new Set([
+      "ControlLeft",
+      "ControlRight",
+      "ShiftLeft",
+      "ShiftRight",
+      "AltLeft",
+      "AltRight",
+      "MetaLeft",
+      "MetaRight",
+    ]);
 
-    const parts = [];
-    if (e.ctrlKey) parts.push("Ctrl");
-    if (e.altKey) parts.push("Alt");
-    if (e.shiftKey) parts.push("Shift");
-    if (e.metaKey) parts.push("Meta");
+    const mods = [];
+    if (e.ctrlKey) mods.push("Ctrl");
+    if (e.altKey) mods.push("Alt");
+    if (e.shiftKey) mods.push("Shift");
+    if (e.metaKey) mods.push("Meta");
 
-    let keyName = e.key;
-    if (keyName === " ") keyName = "Space";
-    else if (keyName.length === 1) keyName = keyName.toUpperCase();
-
-    // 单个普通字母/数字不带修饰键容易与日常输入冲突，功能键 F1-F12 或 Escape 允许单键
-    const isFnKey = /^F([1-9]|1[0-2])$/i.test(keyName) || keyName === "Escape";
-    if (parts.length === 0 && !isFnKey) {
-      return null;
+    if (modKeys.has(e.key) || modCodes.has(e.code)) {
+      return { pending: true, mods };
     }
 
-    parts.push(keyName);
-    return parts.join("+");
+    const primary = this.normalizePrimaryKey(e);
+    if (!primary) return { pending: false, combo: null };
+
+    const isSingleAllowed =
+      /^F([1-9]|1[0-2])$/i.test(primary) || primary === "Escape" || primary === "Backquote";
+    if (mods.length === 0 && !isSingleAllowed) {
+      return { pending: false, combo: null, needMod: true };
+    }
+
+    return { pending: false, combo: [...mods, primary].join("+") };
+  },
+
+  parseCombo(comboStr) {
+    const raw = String(comboStr || "").trim();
+    if (!raw || raw.toUpperCase() === "NONE") {
+      return { disabled: true, ctrl: false, alt: false, shift: false, key: "H" };
+    }
+    const parts = raw.split("+").map((s) => s.trim()).filter(Boolean);
+    const lower = parts.map((s) => s.toLowerCase());
+    const ctrl = lower.includes("ctrl") || lower.includes("control");
+    const alt = lower.includes("alt");
+    const shift = lower.includes("shift");
+    const key =
+      parts.find((p) => !["ctrl", "control", "alt", "shift", "meta", "cmd"].includes(p.toLowerCase())) ||
+      "H";
+    return { disabled: false, ctrl, alt, shift, key };
   },
 
   init() {
@@ -45,6 +94,11 @@ var SupplementPreviewPrefs = {
     const bossReset = document.getElementById("sp-boss-key-reset");
     const bossClear = document.getElementById("sp-boss-key-clear");
     const bossTip = document.getElementById("sp-boss-key-tip");
+
+    const modCtrl = document.getElementById("sp-mod-ctrl");
+    const modAlt = document.getElementById("sp-mod-alt");
+    const modShift = document.getElementById("sp-mod-shift");
+    const mainKey = document.getElementById("sp-main-key");
 
     const colorSelect = document.getElementById("sp-color-mode");
     const opacityRange = document.getElementById("sp-opacity-range");
@@ -61,45 +115,109 @@ var SupplementPreviewPrefs = {
     if (!bossInput || bossInput.dataset.spBound === "1") return;
     bossInput.dataset.spBound = "1";
 
-    const currentBossKey = this.getPref("bossKey", "Ctrl+Shift+H");
-    bossInput.value = currentBossKey === "NONE" ? "已禁用" : currentBossKey;
+    const syncControlsFromCombo = (combo) => {
+      const parsed = this.parseCombo(combo);
+      bossInput.value = parsed.disabled ? "已禁用" : combo;
+      if (modCtrl) modCtrl.checked = parsed.ctrl;
+      if (modAlt) modAlt.checked = parsed.alt;
+      if (modShift) modShift.checked = parsed.shift;
+      if (mainKey && !parsed.disabled) {
+        let found = false;
+        for (const opt of mainKey.options) {
+          if (opt.value.toLowerCase() === parsed.key.toLowerCase()) {
+            mainKey.value = opt.value;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          const opt = document.createElementNS("http://www.w3.org/1999/xhtml", "option");
+          opt.value = parsed.key;
+          opt.textContent = parsed.key;
+          mainKey.appendChild(opt);
+          mainKey.value = parsed.key;
+        }
+      }
+    };
+
+    const applyCombo = (combo, tipMsg = "") => {
+      this.setPref("bossKey", combo);
+      syncControlsFromCombo(combo);
+      bossTip.textContent = tipMsg || `已保存老板键：${combo === "NONE" ? "已禁用" : combo}（已立即生效）`;
+    };
+
+    const applyFromManualControls = () => {
+      const mods = [];
+      if (modCtrl?.checked) mods.push("Ctrl");
+      if (modAlt?.checked) mods.push("Alt");
+      if (modShift?.checked) mods.push("Shift");
+      const k = mainKey?.value || "H";
+      const isSingleAllowed =
+        /^F([1-9]|1[0-2])$/i.test(k) || k === "Escape" || k === "Backquote";
+      if (mods.length === 0 && !isSingleAllowed) {
+        // 普通字母/数字自动补上 Ctrl，防止日常打字误触发
+        mods.push("Ctrl");
+        if (modCtrl) modCtrl.checked = true;
+      }
+      applyCombo([...mods, k].join("+"));
+    };
+
+    syncControlsFromCombo(this.getPref("bossKey", "Ctrl+Shift+H"));
 
     bossInput.addEventListener("focus", () => {
-      bossInput.placeholder = "请按下新组合键...";
-      bossTip.textContent = "正在录制：请按下组合键（如 Ctrl+Shift+H、Alt+Q 或 F2）...";
+      bossInput.style.borderColor = "#3b6ea5";
+      bossTip.textContent = "正在录制：请按住 Ctrl / Alt / Shift 再按主键（例如 Alt+Q、Ctrl+Shift+H 或 F2）...";
     });
 
     bossInput.addEventListener("blur", () => {
-      bossTip.textContent =
-        "点击输入框后直接按下想要的组合键（支持 Ctrl / Alt / Shift + 字母、数字或 F1–F12），修改后立即生效，无需重启 Zotero。";
+      bossInput.style.borderColor = "#bbb";
+      syncControlsFromCombo(this.getPref("bossKey", "Ctrl+Shift+H"));
     });
 
     const handleRecordKey = (e) => {
       if (document.activeElement !== bossInput) return;
       e.preventDefault();
       e.stopPropagation();
-      const combo = this.formatKeyEvent(e);
-      if (!combo) {
-        bossTip.textContent = "请配合 Ctrl / Alt / Shift 使用，或直接按 F1–F12。";
+      e.stopImmediatePropagation();
+
+      const parsed = this.formatKeyEvent(e);
+      if (parsed.pending) {
+        const preview = parsed.mods.length ? `${parsed.mods.join("+")}+...` : "...";
+        bossInput.value = preview;
+        bossTip.textContent = `正在按住 ${parsed.mods.join(" + ")}，请继续按一个字母、数字或功能键...`;
         return;
       }
-      this.setPref("bossKey", combo);
-      bossInput.value = combo;
-      bossTip.textContent = `已保存老板键：${combo}（已立即生效）`;
+      if (!parsed.combo) {
+        bossTip.textContent = parsed.needMod
+          ? "普通字母/数字请配合 Ctrl / Alt / Shift 使用（或下方直接勾选组合）。"
+          : "未识别到有效按键，请重试或使用下方「手动组合」勾选。";
+        return;
+      }
+      applyCombo(parsed.combo);
+    };
+
+    const blockWhileRecording = (e) => {
+      if (document.activeElement !== bossInput) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
     };
 
     window.addEventListener("keydown", handleRecordKey, true);
+    window.addEventListener("keypress", blockWhileRecording, true);
+    window.addEventListener("keyup", blockWhileRecording, true);
+
+    modCtrl?.addEventListener("change", applyFromManualControls);
+    modAlt?.addEventListener("change", applyFromManualControls);
+    modShift?.addEventListener("change", applyFromManualControls);
+    mainKey?.addEventListener("change", applyFromManualControls);
 
     bossReset.addEventListener("click", () => {
-      this.setPref("bossKey", "Ctrl+Shift+H");
-      bossInput.value = "Ctrl+Shift+H";
-      bossTip.textContent = "已恢复默认老板键：Ctrl+Shift+H";
+      applyCombo("Ctrl+Shift+H", "已恢复默认老板键：Ctrl+Shift+H");
     });
 
     bossClear.addEventListener("click", () => {
-      this.setPref("bossKey", "NONE");
-      bossInput.value = "已禁用";
-      bossTip.textContent = "已禁用老板键快捷键";
+      applyCombo("NONE", "已禁用老板键快捷键");
     });
 
     // 外观与伪装
@@ -141,15 +259,12 @@ var SupplementPreviewPrefs = {
   },
 };
 
-// Zotero 的 _loadPane 先在沙箱执行 scripts，之后才把 XHTML 插入 DOM；
-// 因此使用 MutationObserver + 短轮询等待节点挂载后再绑定事件。
 (function bootstrapPrefsPane() {
   const tryBind = () => {
     try {
       const el = document.getElementById("sp-boss-key-input");
       if (!el) return false;
       SupplementPreviewPrefs.init();
-      Zotero.debug(`[SupplementPreviewPrefs] Bound OK, bossKey=${el.value}`);
       return el.dataset.spBound === "1";
     } catch (err) {
       Zotero.debug(`[SupplementPreviewPrefs] init error: ${err}`);

@@ -34,6 +34,20 @@ function getPref(name, fallback) {
   }
 }
 
+function normalizeEventKeyToken(e) {
+  const code = String(e.code || "");
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code.toLowerCase();
+  if (code === "Backquote") return "backquote";
+  if (code === "Space") return "space";
+  if (code === "Escape") return "escape";
+  const k = String(e.key || "");
+  if (k === " ") return "space";
+  if (k === "`" || k === "~") return "backquote";
+  return k.toLowerCase();
+}
+
 function matchesBossKey(e) {
   const raw = String(getPref("bossKey", "Ctrl+Shift+H") || "").trim();
   if (!raw || raw.toUpperCase() === "NONE") return false;
@@ -54,8 +68,9 @@ function matchesBossKey(e) {
   if (Boolean(e.shiftKey) !== needShift) return false;
   if (Boolean(e.metaKey) !== needMeta) return false;
 
-  const evKey = e.key === " " ? "space" : String(e.key || "").toLowerCase();
-  return evKey === keyToken;
+  const normCode = normalizeEventKeyToken(e);
+  const rawKey = e.key === " " ? "space" : String(e.key || "").toLowerCase();
+  return normCode === keyToken || rawKey === keyToken;
 }
 
 function generateToken() {
