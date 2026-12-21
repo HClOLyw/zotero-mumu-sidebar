@@ -1,52 +1,65 @@
-# Zotero MuMu Sidebar（Supplement Preview）
+# Zotero 侧边栏安卓投屏插件 · 研究生摸鱼神器
 
-专为 **Zotero 10（Gecko 140 ESR）** 与 **本地 MuMu 模拟器** 设计的轻量侧边栏插件：将安卓模拟器静默挂载为 Zotero 右侧文献信息栏中的一个「补充预览」分区。
+> **研究生摸鱼神器**：专为 **Zotero 10（Gecko 140）** 与 **本地 MuMu 安卓模拟器** 打造，将手机屏幕静默伪装成 Zotero 右侧文献信息栏里的 **「补充预览」** 分区，看论文间隙刷小说、刷消息丝滑无痕。
 
-## 核心特性
+## 为什么是研究生摸鱼神器？
 
-- **伪装为原生文献信息 Tab**：通过 `Zotero.ItemPaneManager.registerSection()` 注册为右侧栏「补充预览 / Supplement」，与信息、笔记、标签图标同列。
-- **无框沉浸大屏 + 边缘悬停工具栏**：无外框、无上下左右白边，画面紧贴标题栏等比自适应；鼠标移到顶/底边缘时浮现工具栏，移开自动隐藏。
-- **自动提取侧边栏色彩 + 智能融色伪装**：自动采样 Zotero 侧边栏真实背景色（浅色/深色主题自适应）与画面明暗极性，默认「融色」模式可将深色小说/应用背景无缝融进 Zotero 浅灰侧边栏；支持 **`融色` / `灰度` / `原色`** 三档一键切换。
-- **纯静音画面**：仅转发视频帧，不捕获也不播放任何音频。
-- **零第三方依赖**：纯 Node.js（Node 20+/24）+ MuMu 自带 `adb.exe` / `MuMuManager.exe`；优先走 `screenrecord` H.264 + Gecko 140 原生 `WebCodecs` 硬解，不兼容时自动降级为 `screencap -p` PNG 帧流。
-- **摸鱼友好**：`Ctrl + Shift + H` 老板键一键暂停并切回原生「信息」栏、重启端口自动防冲突、支持面板内一键启动/连接 MuMu 实例。
+- **高拟真学术伪装**：通过 `Zotero.ItemPaneManager.registerSection()` 注册为右侧栏的 **「补充预览」**，图标与排版和原生的「信息 / 笔记 / 标签」融为一体。
+- **自动提取侧边栏色彩 + 智能融色**：自动采样旁边 Zotero 侧边栏的真实背景色与画面明暗，默认开启 **「融色」** 模式——深色小说页会自动反相融合进 Zotero 浅灰底色，远远看过去就像原生文献摘要直接印在侧边栏里；随时可在 **`融色` / `灰度` / `原色`** 三档间一键切换。
+- **无框沉浸大屏，上下左右零白边**：去掉外框与常驻工具栏，画面紧贴标题栏随侧边栏宽度等比放大；鼠标移到画面顶部或底部边缘时工具栏自动浮现，移开立刻隐藏。
+- **纯静音防社死**：仅转发视频画面，不捕获也不播放任何音频，图书馆/实验室安心使用。
+- **一帧秒切老板键**：随时按 **`Ctrl + Shift + H`**，瞬间隐藏画面、暂停推流并切回原生「信息」栏。
+- **零第三方依赖**：纯 Node.js（Node 20+）+ MuMu 自带 `adb.exe` / `MuMuManager.exe`；优先走 `screenrecord` H.264 + Zotero 10 原生 `WebCodecs` 硬件解码，不兼容时自动无缝降级为 PNG 帧流。
 
-## 目录结构
+## 工程目录结构
 
 ```text
 zotero-mumu-sidebar/
-├── addon/                    # Zotero 10 无重启插件源码（manifest.json + bootstrap.js + 图标 + FTL）
-├── bridge/                   # 本地 127.0.0.1 轻量 HTTP/WS 桥接服务（带随机 token 鉴权）
-├── dist/                     # 打包好的可安装 .xpi（zotero-mumu-sidebar.xpi）
-├── scripts/                  # 打包脚本（build-xpi.mjs）与端到端自测脚本（verify-all.mjs）
+├── addon/                    # Zotero 10 插件源码（manifest.json、bootstrap.js、图标、中文/英文语言包）
+├── bridge/                   # 本地 127.0.0.1 轻量桥接服务（带随机口令鉴权，仅本机可访问）
+├── dist/                     # 已打包好的可直接安装插件（zotero-mumu-sidebar.xpi）
+├── scripts/                  # 一键打包脚本（build-xpi.mjs）与端到端自测脚本（verify-all.mjs）
 └── package.json
 ```
 
-## 安装与使用
+## 快速安装与使用
 
-1. 打开 Zotero 10 → **工具 (Tools) → 插件 (Plugins)** → 右上角齿轮 → **Install Add-on From File...**。
-2. 选择 `dist/zotero-mumu-sidebar.xpi` 安装。
-3. 在文献列表中选中任意一篇文献，点击右侧边栏的 **「补充预览」** 图标展开即可：
-   - 若 MuMu 未开机，点击面板中的 **「启动 MuMu 实例」**，开机后点击 **「连接 MuMu ADB」**。
-   - **左键点击**：触控点击；**左键拖拽**：滑动；**鼠标滚轮**：上下滑动翻页。
-   - **老板键**：`Ctrl + Shift + H`。
+### 1. 环境要求
+- **Zotero 10**（已实测 `Zotero 10.0.11` / Windows）
+- **Node.js 20+**（用于后台自动运行本地桥接服务）
+- **本地 MuMu 模拟器**（默认自动识别 `D:\MuMuPlayer\nx_main\`，其他路径可在配置中修改）
+
+### 2. 安装插件
+1. 打开 Zotero 10 → 菜单栏 **工具 → 插件** → 点击右上角齿轮 → **Install Add-on From File...**。
+2. 选择本仓库中的 `dist/zotero-mumu-sidebar.xpi` 完成安装。
+3. 在文献列表中**选中任意一篇文献**，点击右侧边栏中的 **「补充预览」** 图标展开即可。
+
+### 3. 日常操作
+- **不用手动先开模拟器**：未检测到在线 MuMu 时，直接点面板里的 **「启动 MuMu 实例」**，开机后点 **「连接 MuMu ADB」** 即可出画。
+- **画面交互**：左键点击 = 手机触控点击；左键拖拽 = 滑动；鼠标滚轮 = 上下翻页。
+- **隐藏工具栏**：鼠标移到画面**顶部边缘**可切换 `H264/PNG`、`融色/灰度/原色`、`重连`；移到**底部边缘**可使用返回 `◁`、主页 `○`、多任务 `□`、英文输入、透明度调节与暂停。
+- **老板键**：`Ctrl + Shift + H`（一键暂停隐藏并切回「信息」面板）。
 
 ## 自定义路径（非默认安装目录时）
 
-在 Zotero **设置 → 高级 → 配置编辑器（Config Editor）** 中可修改：
+如果本机 Node.js、项目目录或 MuMu 模拟器路径不同，可在 Zotero **设置 → 高级 → 配置编辑器** 中修改以下配置项：
 
-- `extensions.supplementPreview.nodePath`（默认 `C:\Program Files\nodejs\node.exe`）
-- `extensions.supplementPreview.bridgeScript`（默认 `d:\parttime\zotero-mumu-sidebar\bridge\server.mjs`）
-- `extensions.supplementPreview.adbPath`（默认 `D:\MuMuPlayer\nx_main\adb.exe`）
-- `extensions.supplementPreview.managerPath`（默认 `D:\MuMuPlayer\nx_main\MuMuManager.exe`）
-- `extensions.supplementPreview.port`（默认 `17891`，若冲突会自动顺延空闲端口）
+| 配置项 | 说明 | 默认值 |
+| --- | --- | --- |
+| `extensions.supplementPreview.nodePath` | Node.js 可执行文件路径 | `C:\Program Files\nodejs\node.exe` |
+| `extensions.supplementPreview.bridgeScript` | 本地桥接脚本路径 | `d:\parttime\zotero-mumu-sidebar\bridge\server.mjs` |
+| `extensions.supplementPreview.adbPath` | MuMu 自带 `adb.exe` 路径 | `D:\MuMuPlayer\nx_main\adb.exe` |
+| `extensions.supplementPreview.managerPath` | `MuMuManager.exe` 路径 | `D:\MuMuPlayer\nx_main\MuMuManager.exe` |
+| `extensions.supplementPreview.port` | 本地桥接起始端口（冲突时自动顺延） | `17891` |
 
-## 本地开发与重新打包
+## 本地二次开发与打包
 
 ```powershell
 # 重新打包 dist/zotero-mumu-sidebar.xpi
 node scripts/build-xpi.mjs
 
-# 端到端校验 XPI 与 Bridge 服务
+# 校验安装包结构与本地桥接服务
 node scripts/verify-all.mjs
 ```
+
+> 温馨提示：本工具仅供学习研究 Zotero 10 插件开发与本地 ADB 投屏技术交流使用，科研期间注意劳逸结合。
