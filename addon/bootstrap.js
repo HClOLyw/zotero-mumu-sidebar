@@ -721,6 +721,7 @@ function createPlayerState(win) {
     };
   }
 
+  let lastMoveSent = 0;
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || state.paused) return;
     canvas.focus();
@@ -730,22 +731,26 @@ function createPlayerState(win) {
     try {
       canvas.setPointerCapture(e.pointerId);
     } catch {}
+    sendWs({ type: "touch-down", x: pt.x, y: pt.y });
   });
 
-  canvas.addEventListener("pointerup", (e) => {
+  canvas.addEventListener("pointermove", (e) => {
     if (!state.pointerDown || state.paused) return;
+    const now = Date.now();
+    if (now - lastMoveSent < 16) return;
+    lastMoveSent = now;
     const pt = toDeviceCoords(e.clientX, e.clientY);
-    const start = state.pointerDown;
-    state.pointerDown = null;
     if (!pt) return;
-    const dist = Math.hypot(pt.x - start.x, pt.y - start.y);
-    if (dist < 14) {
-      sendWs({ type: "tap", x: pt.x, y: pt.y });
-    } else {
-      const dur = Math.max(60, Math.min(800, Date.now() - start.time));
-      sendWs({ type: "swipe", x1: start.x, y1: start.y, x2: pt.x, y2: pt.y, duration: dur });
-    }
+    sendWs({ type: "touch-move", x: pt.x, y: pt.y });
   });
+
+  const endTouch = () => {
+    if (!state.pointerDown) return;
+    state.pointerDown = null;
+    sendWs({ type: "touch-up" });
+  };
+  canvas.addEventListener("pointerup", endTouch);
+  canvas.addEventListener("pointercancel", endTouch);
 
   canvas.addEventListener(
     "wheel",
@@ -753,23 +758,17 @@ function createPlayerState(win) {
       e.preventDefault();
       if (state.paused) return;
       const now = Date.now();
-      if (now - state.wheelLock < 70) return;
+      if (now - state.wheelLock < 65) return;
       state.wheelLock = now;
       const pt = toDeviceCoords(e.clientX, e.clientY) || {
         x: state.deviceWidth / 2,
         y: state.deviceHeight / 2,
       };
-      const delta =
-        e.deltaY > 0
-          ? -Math.round(state.deviceHeight * 0.24)
-          : Math.round(state.deviceHeight * 0.24);
       sendWs({
-        type: "swipe",
-        x1: pt.x,
-        y1: pt.y,
-        x2: pt.x,
-        y2: Math.max(40, Math.min(state.deviceHeight - 40, pt.y + delta)),
-        duration: 120,
+        type: "wheel",
+        x: pt.x,
+        y: pt.y,
+        deltaY: e.deltaY,
       });
     },
     { passive: false }

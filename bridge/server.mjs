@@ -352,7 +352,15 @@ server.on("upgrade", (req, socket) => {
   ws.on("message", (raw) => {
     try {
       const msg = JSON.parse(raw);
-      if (msg.type === "tap") {
+      if (msg.type === "touch-down") {
+        controller.touchDown(msg.x, msg.y);
+      } else if (msg.type === "touch-move") {
+        controller.touchMove(msg.x, msg.y);
+      } else if (msg.type === "touch-up") {
+        controller.touchUp();
+      } else if (msg.type === "wheel") {
+        controller.wheelScroll(msg.x, msg.y, msg.deltaY);
+      } else if (msg.type === "tap") {
         controller.tap(msg.x, msg.y);
       } else if (msg.type === "swipe") {
         controller.swipe(msg.x1, msg.y1, msg.x2, msg.y2, msg.duration || 180);

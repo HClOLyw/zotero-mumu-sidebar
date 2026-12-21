@@ -145,10 +145,16 @@ var SupplementPreviewPrefs = {
 // 因此使用 MutationObserver + 短轮询等待节点挂载后再绑定事件。
 (function bootstrapPrefsPane() {
   const tryBind = () => {
-    const el = document.getElementById("sp-boss-key-input");
-    if (!el) return false;
-    SupplementPreviewPrefs.init();
-    return el.dataset.spBound === "1";
+    try {
+      const el = document.getElementById("sp-boss-key-input");
+      if (!el) return false;
+      SupplementPreviewPrefs.init();
+      Zotero.debug(`[SupplementPreviewPrefs] Bound OK, bossKey=${el.value}`);
+      return el.dataset.spBound === "1";
+    } catch (err) {
+      Zotero.debug(`[SupplementPreviewPrefs] init error: ${err}`);
+      return false;
+    }
   };
 
   if (tryBind()) return;

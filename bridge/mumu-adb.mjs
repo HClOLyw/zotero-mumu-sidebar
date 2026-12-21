@@ -52,6 +52,11 @@ export class MuMuAdbController {
     this.screenWidth = 720;
     this.screenHeight = 1280;
     this.shellProc = null;
+    this.touchDevice = null; // { path, maxX, maxY }
+    this.touchProc = null;
+    this.trackingId = 1;
+    this.touchActive = false;
+    this.wheelTimer = null;
   }
 
   async runAdb(args, timeoutMs = 8000) {
@@ -175,7 +180,153 @@ export class MuMuAdbController {
 
     this.serial = online.serial;
     await this.refreshScreenSize();
+    await this.detectTouchDevice();
     return { connected: true, serial: this.serial, width: this.screenWidth, height: this.screenHeight };
+  }
+
+  async detectTouchDevice() {
+    if (!this.serial) return null;
+    try {
+      const { stdout } = await this.runAdbForDevice(["shell", "getevent", "-p"], 5000);
+      const blocks = stdout.split(/add device \d+:\s*/);
+      for (const block of blocks) {
+        const pathMatch = block.match(/^(\/dev\/input\/event\d+)/);
+        if (!pathMatch) continue;
+        const xMatch = block.match(/0035\s*:.*max\s+(\d+)/);
+        const yMatch = block.match(/0036\s*:.*max\s+(\d+)/);
+        if (xMatch && yMatch) {
+          this.touchDevice = {
+            path: pathMatch[1],
+            maxX: Number(xMatch[1]) || 1080,
+            maxY: Number(yMatch[1]) || 1920,
+          };
+          return this.touchDevice;
+        }
+      }
+    } catch {
+      // 忽略探测失败，回退到 adb shell input
+    }
+    this.touchDevice = null;
+    return null;
+  }
+
+  _makeInputEvent(type, code, value) {
+    // 64-bit Linux (aarch64/x86_64) struct input_event = 24 bytes
+    const buf = Buffer.alloc(24);
+    buf.writeUInt16LE(type, 16);
+    buf.writeUInt16LE(code, 18);
+    buf.writeInt32LE(value, 20);
+    return buf;
+  }
+
+  _ensureTouchProc() {
+    if (!this.serial || !this.touchDevice) return null;
+    if (this.touchProc && !this.touchProc.killed && this.touchProc.exitCode === null) {
+      return this.touchProc;
+    }
+    const proc = spawn(
+      this.adbPath,
+      ["-s", this.serial, "shell", "-T", `cat > ${this.touchDevice.path}`],
+      { stdio: ["pipe", "ignore", "ignore"], windowsHide: true }
+    );
+    proc.on("exit", () => {
+      if (this.touchProc === proc) this.touchProc = null;
+    });
+    proc.on("error", () => {
+      if (this.touchProc === proc) this.touchProc = null;
+    });
+    this.touchProc = proc;
+    return proc;
+  }
+
+  _toTouchRaw(x, y) {
+    const td = this.touchDevice;
+    const nx = Math.max(0, Math.min(1, x / Math.max(1, this.screenWidth)));
+    const ny = Math.max(0, Math.min(1, y / Math.max(1, this.screenHeight)));
+    // 横屏时将屏幕坐标旋转映射到竖屏物理触控面板
+    if (this.screenWidth > this.screenHeight && td.maxX < td.maxY) {
+      return {
+        rx: Math.round((1 - ny) * td.maxX),
+        ry: Math.round(nx * td.maxY),
+      };
+    }
+    return {
+      rx: Math.round(nx * td.maxX),
+      ry: Math.round(ny * td.maxY),
+    };
+  }
+
+  _writeTouchEvents(events) {
+    const proc = this._ensureTouchProc();
+    if (!proc || !proc.stdin.writable) return false;
+    proc.stdin.write(Buffer.concat(events));
+    return true;
+  }
+
+  touchDown(x, y) {
+    this._cancelWheelAnim();
+    if (!this.touchDevice) return false;
+    const { rx, ry } = this._toTouchRaw(x, y);
+    this.trackingId = (this.trackingId % 60000) + 1;
+    this.touchActive = true;
+    return this._writeTouchEvents([
+      this._makeInputEvent(3, 0x2f, 0),
+      this._makeInputEvent(3, 0x39, this.trackingId),
+      this._makeInputEvent(3, 0x35, rx),
+      this._makeInputEvent(3, 0x36, ry),
+      this._makeInputEvent(0, 0, 0),
+    ]);
+  }
+
+  touchMove(x, y) {
+    if (!this.touchDevice || !this.touchActive) return false;
+    const { rx, ry } = this._toTouchRaw(x, y);
+    return this._writeTouchEvents([
+      this._makeInputEvent(3, 0x2f, 0),
+      this._makeInputEvent(3, 0x35, rx),
+      this._makeInputEvent(3, 0x36, ry),
+      this._makeInputEvent(0, 0, 0),
+    ]);
+  }
+
+  touchUp() {
+    if (!this.touchDevice || !this.touchActive) return false;
+    this.touchActive = false;
+    return this._writeTouchEvents([
+      this._makeInputEvent(3, 0x2f, 0),
+      this._makeInputEvent(3, 0x39, -1),
+      this._makeInputEvent(0, 0, 0),
+    ]);
+  }
+
+  _cancelWheelAnim() {
+    if (this.wheelTimer) {
+      clearInterval(this.wheelTimer);
+      this.wheelTimer = null;
+      if (this.touchActive) this.touchUp();
+    }
+  }
+
+  wheelScroll(x, y, deltaY) {
+    const dist = Math.round(this.screenHeight * 0.22);
+    const y2 = Math.max(40, Math.min(this.screenHeight - 40, y + (deltaY > 0 ? -dist : dist)));
+    if (!this.touchDevice) {
+      return this.swipe(x, y, x, y2, 120);
+    }
+    this._cancelWheelAnim();
+    this.touchDown(x, y);
+    const steps = 6;
+    let step = 0;
+    this.wheelTimer = setInterval(() => {
+      step++;
+      if (step <= steps) {
+        const curY = y + ((y2 - y) * step) / steps;
+        this.touchMove(x, curY);
+      } else {
+        this._cancelWheelAnim();
+      }
+    }, 9);
+    return true;
   }
 
   async refreshScreenSize() {
@@ -247,12 +398,35 @@ export class MuMuAdbController {
   }
 
   tap(x, y) {
+    if (this.touchDevice) {
+      this.touchDown(x, y);
+      setTimeout(() => this.touchUp(), 25);
+      return true;
+    }
     const ix = Math.max(0, Math.min(this.screenWidth, Math.round(x)));
     const iy = Math.max(0, Math.min(this.screenHeight, Math.round(y)));
     return this.sendShellInput(`input tap ${ix} ${iy}`);
   }
 
   swipe(x1, y1, x2, y2, durationMs = 180) {
+    if (this.touchDevice) {
+      this._cancelWheelAnim();
+      this.touchDown(x1, y1);
+      const steps = Math.max(4, Math.min(14, Math.round(durationMs / 12)));
+      let step = 0;
+      this.wheelTimer = setInterval(() => {
+        step++;
+        if (step <= steps) {
+          this.touchMove(
+            x1 + ((x2 - x1) * step) / steps,
+            y1 + ((y2 - y1) * step) / steps
+          );
+        } else {
+          this._cancelWheelAnim();
+        }
+      }, 10);
+      return true;
+    }
     const clampX = (v) => Math.max(0, Math.min(this.screenWidth, Math.round(v)));
     const clampY = (v) => Math.max(0, Math.min(this.screenHeight, Math.round(v)));
     const dur = Math.max(40, Math.min(1500, Math.round(durationMs)));
@@ -340,6 +514,15 @@ export class MuMuAdbController {
   }
 
   dispose() {
+    this._cancelWheelAnim();
+    if (this.touchProc) {
+      try {
+        this.touchProc.kill();
+      } catch {
+        // ignore
+      }
+      this.touchProc = null;
+    }
     if (this.shellProc) {
       try {
         this.shellProc.kill();
