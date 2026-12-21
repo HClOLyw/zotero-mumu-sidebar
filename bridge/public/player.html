@@ -664,7 +664,9 @@
         if (view.length < 2) return;
         const typeByte = view[0];
         const payload = view.subarray(1);
-        if (typeByte === 0x01) {
+        if (typeByte === 0x03) {
+          handleNalu(payload);
+        } else if (typeByte === 0x01) {
           pushH264Chunk(payload);
         } else if (typeByte === 0x02) {
           renderPngFrame(payload);

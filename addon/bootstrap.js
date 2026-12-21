@@ -320,6 +320,9 @@ function createPlayerState(win) {
     sidebarIsDark: false,
     frameIsDark: false,
     frameCount: 0,
+    lastLumaSampleAt: 0,
+    pendingFrame: null,
+    rafScheduled: false,
     firstMuMuIndex: "1",
     firstFrameLogged: false,
     h264Decoder: null,
@@ -405,22 +408,27 @@ function createPlayerState(win) {
     }
   }
 
-  function sampleFrameLuminance() {
-    if (canvas.width < 16 || canvas.height < 16) return;
+  // 极小离屏画布用于低频采样画面明暗，避免对主 GPU 画布做 getImageData 造成卡顿
+  const sampleCanvas = el(doc, "canvas");
+  sampleCanvas.width = 8;
+  sampleCanvas.height = 8;
+  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+
+  function sampleFrameLuminance(source) {
+    const now = Date.now();
+    if (state.lastLumaSampleAt && now - state.lastLumaSampleAt < 3000) return;
+    state.lastLumaSampleAt = now;
     try {
-      // 采样 4 个边缘点估算当前画面底色明暗（极低开销）
-      const pts = [
-        [Math.floor(canvas.width * 0.08), Math.floor(canvas.height * 0.12)],
-        [Math.floor(canvas.width * 0.92), Math.floor(canvas.height * 0.12)],
-        [Math.floor(canvas.width * 0.08), Math.floor(canvas.height * 0.85)],
-        [Math.floor(canvas.width * 0.92), Math.floor(canvas.height * 0.85)],
-      ];
+      sampleCtx.drawImage(source, 0, 0, 8, 8);
+      const data = sampleCtx.getImageData(0, 0, 8, 8).data;
+      // 采样四角边缘像素估算背景明暗
+      const indices = [0, 7, 56, 63];
       let sum = 0;
-      for (const [x, y] of pts) {
-        const px = ctx.getImageData(x, y, 1, 1).data;
-        sum += 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2];
+      for (const idx of indices) {
+        const off = idx * 4;
+        sum += 0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2];
       }
-      const nextDark = sum / pts.length < 120;
+      const nextDark = sum / indices.length < 120;
       if (nextDark !== state.frameIsDark) {
         state.frameIsDark = nextDark;
         if (state.colorMode === "blend") applyColorStyle();
@@ -428,6 +436,46 @@ function createPlayerState(win) {
     } catch {
       // ignore
     }
+  }
+
+  function scheduleFramePaint(frame) {
+    if (state.pendingFrame) {
+      try {
+        state.pendingFrame.close();
+      } catch {}
+    }
+    state.pendingFrame = frame;
+    if (state.rafScheduled) return;
+    state.rafScheduled = true;
+    win.requestAnimationFrame(() => {
+      state.rafScheduled = false;
+      const f = state.pendingFrame;
+      state.pendingFrame = null;
+      if (!f) return;
+      try {
+        if (state.paused || state.bossCamouflage || state.destroyed) return;
+        hideOverlay();
+        canvas.style.display = "block";
+        if (canvas.width !== f.displayWidth || canvas.height !== f.displayHeight) {
+          canvas.width = f.displayWidth;
+          canvas.height = f.displayHeight;
+        }
+        ctx.drawImage(f, 0, 0, canvas.width, canvas.height);
+        state.frameCount++;
+        if (state.frameCount === 1 || state.frameCount % 120 === 0) {
+          sampleFrameLuminance(f);
+        }
+        if (!state.firstFrameLogged) {
+          state.firstFrameLogged = true;
+          applyColorStyle();
+          log(`First H264 frame rendered: ${f.displayWidth}x${f.displayHeight}`);
+        }
+      } finally {
+        try {
+          f.close();
+        } catch {}
+      }
+    });
   }
 
   state.refreshTheme = () => applyColorStyle();
@@ -461,6 +509,12 @@ function createPlayerState(win) {
   }
 
   function resetH264Decoder() {
+    if (state.pendingFrame) {
+      try {
+        state.pendingFrame.close();
+      } catch {}
+      state.pendingFrame = null;
+    }
     if (state.h264Decoder) {
       try {
         state.h264Decoder.close();
@@ -510,23 +564,7 @@ function createPlayerState(win) {
           frame.close();
           return;
         }
-        hideOverlay();
-        canvas.style.display = "block";
-        if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-          canvas.width = frame.displayWidth;
-          canvas.height = frame.displayHeight;
-        }
-        ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-        state.frameCount++;
-        if (state.frameCount === 1 || state.frameCount % 25 === 0) {
-          sampleFrameLuminance();
-        }
-        if (!state.firstFrameLogged) {
-          state.firstFrameLogged = true;
-          applyColorStyle();
-          log(`First H264 frame rendered: ${frame.displayWidth}x${frame.displayHeight}`);
-        }
-        frame.close();
+        scheduleFramePaint(frame);
       },
       error: (err) => {
         log(`VideoDecoder error: ${err}`);
@@ -537,7 +575,11 @@ function createPlayerState(win) {
         }
       },
     });
-    state.h264Decoder.configure({ codec, optimizeForLatency: true });
+    state.h264Decoder.configure({
+      codec,
+      hardwareAcceleration: "prefer-hardware",
+      optimizeForLatency: true,
+    });
     state.h264ReadyForDelta = false;
     return true;
   }
@@ -569,10 +611,11 @@ function createPlayerState(win) {
       au.set(sc, off); off += sc.length;
       au.set(nalu, off);
       try {
+        const ts = Math.round((win.performance?.now?.() || Date.now()) * 1000);
         state.h264Decoder.decode(
           new EncodedVideoChunkCtor({
             type: "key",
-            timestamp: (state.frameTimestamp += 33333),
+            timestamp: ts,
             data: au,
           })
         );
@@ -588,12 +631,15 @@ function createPlayerState(win) {
       state.h264Decoder &&
       state.h264Decoder.state === "configured"
     ) {
+      // 防止解码队列堆积造成延迟
+      if (state.h264Decoder.decodeQueueSize > 3) return;
       const packet = concatUint8(new Uint8Array([0, 0, 0, 1]), nalu);
       try {
+        const ts = Math.round((win.performance?.now?.() || Date.now()) * 1000);
         state.h264Decoder.decode(
           new EncodedVideoChunkCtor({
             type: "delta",
-            timestamp: (state.frameTimestamp += 33333),
+            timestamp: ts,
             data: packet,
           })
         );
@@ -642,8 +688,8 @@ function createPlayerState(win) {
       }
       ctx.drawImage(bmp, 0, 0);
       state.frameCount++;
-      if (state.frameCount === 1 || state.frameCount % 10 === 0) {
-        sampleFrameLuminance();
+      if (state.frameCount === 1 || state.frameCount % 15 === 0) {
+        sampleFrameLuminance(bmp);
       }
       if (!state.firstFrameLogged) {
         state.firstFrameLogged = true;
@@ -707,7 +753,7 @@ function createPlayerState(win) {
       e.preventDefault();
       if (state.paused) return;
       const now = Date.now();
-      if (now - state.wheelLock < 110) return;
+      if (now - state.wheelLock < 70) return;
       state.wheelLock = now;
       const pt = toDeviceCoords(e.clientX, e.clientY) || {
         x: state.deviceWidth / 2,
@@ -723,7 +769,7 @@ function createPlayerState(win) {
         y1: pt.y,
         x2: pt.x,
         y2: Math.max(40, Math.min(state.deviceHeight - 40, pt.y + delta)),
-        duration: 160,
+        duration: 120,
       });
     },
     { passive: false }
@@ -869,7 +915,9 @@ function createPlayerState(win) {
       if (view.length < 2) return;
       const typeByte = view[0];
       const payload = view.subarray(1);
-      if (typeByte === 0x01) {
+      if (typeByte === 0x03) {
+        handleNalu(payload);
+      } else if (typeByte === 0x01) {
         pushH264Chunk(payload);
       } else if (typeByte === 0x02) {
         renderPngFrame(payload);
