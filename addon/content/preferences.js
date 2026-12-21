@@ -38,6 +38,29 @@ var SupplementPreviewPrefs = {
     return "";
   },
 
+  isSingleKeyAllowed(k) {
+    return (
+      /^F([1-9]|1[0-2])$/i.test(k) ||
+      k === "Escape" ||
+      k === "Backquote" ||
+      k === "Mouse4" ||
+      k === "Mouse5" ||
+      k === "MouseMiddle"
+    );
+  },
+
+  formatMouseEvent(e) {
+    const map = { 3: "Mouse4", 4: "Mouse5", 1: "MouseMiddle" };
+    const btn = map[e.button];
+    if (!btn) return null;
+    const mods = [];
+    if (e.ctrlKey) mods.push("Ctrl");
+    if (e.altKey) mods.push("Alt");
+    if (e.shiftKey) mods.push("Shift");
+    if (e.metaKey) mods.push("Meta");
+    return [...mods, btn].join("+");
+  },
+
   formatKeyEvent(e) {
     const modKeys = new Set(["Control", "Shift", "Alt", "Meta", "OS"]);
     const modCodes = new Set([
@@ -64,8 +87,7 @@ var SupplementPreviewPrefs = {
     const primary = this.normalizePrimaryKey(e);
     if (!primary) return { pending: false, combo: null };
 
-    const isSingleAllowed =
-      /^F([1-9]|1[0-2])$/i.test(primary) || primary === "Escape" || primary === "Backquote";
+    const isSingleAllowed = this.isSingleKeyAllowed(primary);
     if (mods.length === 0 && !isSingleAllowed) {
       return { pending: false, combo: null, needMod: true };
     }
@@ -154,8 +176,7 @@ var SupplementPreviewPrefs = {
       if (modAlt?.checked) mods.push("Alt");
       if (modShift?.checked) mods.push("Shift");
       const k = mainKey?.value || "H";
-      const isSingleAllowed =
-        /^F([1-9]|1[0-2])$/i.test(k) || k === "Escape" || k === "Backquote";
+      const isSingleAllowed = this.isSingleKeyAllowed(k);
       if (mods.length === 0 && !isSingleAllowed) {
         // 普通字母/数字自动补上 Ctrl，防止日常打字误触发
         mods.push("Ctrl");
@@ -168,7 +189,7 @@ var SupplementPreviewPrefs = {
 
     bossInput.addEventListener("focus", () => {
       bossInput.style.borderColor = "#3b6ea5";
-      bossTip.textContent = "正在录制：请按住 Ctrl / Alt / Shift 再按主键（例如 Alt+Q、Ctrl+Shift+H 或 F2）...";
+      bossTip.textContent = "正在录制：请按组合键（如 Alt+Q、Ctrl+Shift+H）、F1–F12 或直接按鼠标侧键...";
     });
 
     bossInput.addEventListener("blur", () => {
@@ -205,9 +226,31 @@ var SupplementPreviewPrefs = {
       e.stopImmediatePropagation();
     };
 
+    const handleRecordMouse = (e) => {
+      if (document.activeElement !== bossInput) return;
+      const combo = this.formatMouseEvent(e);
+      if (!combo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      applyCombo(combo);
+    };
+
+    const blockMouseWhileRecording = (e) => {
+      if (document.activeElement !== bossInput) return;
+      if (e.button === 3 || e.button === 4 || e.button === 1) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    };
+
     window.addEventListener("keydown", handleRecordKey, true);
     window.addEventListener("keypress", blockWhileRecording, true);
     window.addEventListener("keyup", blockWhileRecording, true);
+    window.addEventListener("mousedown", handleRecordMouse, true);
+    window.addEventListener("mouseup", blockMouseWhileRecording, true);
+    window.addEventListener("auxclick", blockMouseWhileRecording, true);
 
     modCtrl?.addEventListener("change", applyFromManualControls);
     modAlt?.addEventListener("change", applyFromManualControls);

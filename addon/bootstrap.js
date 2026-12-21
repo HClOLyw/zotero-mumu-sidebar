@@ -61,7 +61,7 @@ function matchesBossKey(e) {
   const keyToken = tokens.find(
     (t) => !["ctrl", "control", "alt", "shift", "meta", "cmd"].includes(t)
   );
-  if (!keyToken) return false;
+  if (!keyToken || keyToken.startsWith("mouse")) return false;
 
   if (Boolean(e.ctrlKey) !== needCtrl) return false;
   if (Boolean(e.altKey) !== needAlt) return false;
@@ -71,6 +71,35 @@ function matchesBossKey(e) {
   const normCode = normalizeEventKeyToken(e);
   const rawKey = e.key === " " ? "space" : String(e.key || "").toLowerCase();
   return normCode === keyToken || rawKey === keyToken;
+}
+
+function mouseButtonToken(button) {
+  if (button === 3) return "mouse4";
+  if (button === 4) return "mouse5";
+  if (button === 1) return "mousemiddle";
+  return "";
+}
+
+function matchesBossMouse(e) {
+  const btnToken = mouseButtonToken(e.button);
+  if (!btnToken) return false;
+  const raw = String(getPref("bossKey", "Ctrl+Shift+H") || "").trim();
+  if (!raw || raw.toUpperCase() === "NONE") return false;
+  const tokens = raw.split("+").map((t) => t.trim().toLowerCase()).filter(Boolean);
+  const keyToken = tokens.find(
+    (t) => !["ctrl", "control", "alt", "shift", "meta", "cmd"].includes(t)
+  );
+  if (keyToken !== btnToken) return false;
+
+  const needCtrl = tokens.includes("ctrl") || tokens.includes("control");
+  const needAlt = tokens.includes("alt");
+  const needShift = tokens.includes("shift");
+  const needMeta = tokens.includes("meta") || tokens.includes("cmd");
+  if (Boolean(e.ctrlKey) !== needCtrl) return false;
+  if (Boolean(e.altKey) !== needAlt) return false;
+  if (Boolean(e.shiftKey) !== needShift) return false;
+  if (Boolean(e.metaKey) !== needMeta) return false;
+  return true;
 }
 
 function generateToken() {
@@ -351,6 +380,8 @@ function createPlayerState(win) {
     pointerDown: null,
     wheelLock: 0,
     keyHandler: null,
+    mouseDownHandler: null,
+    mouseBlockHandler: null,
   };
 
   function authHeaders() {
@@ -1115,7 +1146,25 @@ function attachWindow(win) {
       toggleBossMode(win);
     }
   };
+  state.mouseDownHandler = (e) => {
+    if (matchesBossMouse(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      toggleBossMode(win);
+    }
+  };
+  state.mouseBlockHandler = (e) => {
+    if (matchesBossMouse(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+  };
   win.addEventListener("keydown", state.keyHandler, true);
+  win.addEventListener("mousedown", state.mouseDownHandler, true);
+  win.addEventListener("mouseup", state.mouseBlockHandler, true);
+  win.addEventListener("auxclick", state.mouseBlockHandler, true);
 }
 
 function detachWindow(win) {
@@ -1125,6 +1174,11 @@ function detachWindow(win) {
   const state = windowStateMap.get(win);
   if (state) {
     if (state.keyHandler) win.removeEventListener("keydown", state.keyHandler, true);
+    if (state.mouseDownHandler) win.removeEventListener("mousedown", state.mouseDownHandler, true);
+    if (state.mouseBlockHandler) {
+      win.removeEventListener("mouseup", state.mouseBlockHandler, true);
+      win.removeEventListener("auxclick", state.mouseBlockHandler, true);
+    }
     state.dispose();
     windowStateMap.delete(win);
   }
